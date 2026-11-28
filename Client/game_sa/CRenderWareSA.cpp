@@ -530,6 +530,7 @@ unsigned int CRenderWareSA::LoadAtomics(RpClump* pClump, RpAtomicContainer* pAto
 typedef struct
 {
     unsigned short usTxdID;
+    unsigned short usModelID;
     RpClump*       pClump;
 } SAtomicsReplacer;
 bool AtomicsReplacer(RpAtomic* pAtomic, void* data)
@@ -544,7 +545,17 @@ bool AtomicsReplacer(RpAtomic* pAtomic, void* data)
     // CAtomicModelInfo::SetAtomic or CDamagableModelInfo::SetDamagedAtomic. It calls neither if the
     // atomic was left with the clump, so only remove the reference when one was taken.
     if (!relatedModelInfo.bAtomicNotConsumed)
+    {
         CTxdStore_RemoveRef(pData->usTxdID);
+    }
+    else
+    {
+        // Nothing else tells the scripter why part of the replacement is missing. The name shown is the one the game
+        // read from the DFF, cut at 23 characters, so a longer frame name can end in "_dam" only after that cut.
+        RwFrame* pFrame = RpGetFrame(pAtomic);
+        g_pCore->DebugPrintfColor("WARNING: engineReplaceModel: ignored atomic '%s' (name ends with '_dam', model %u is not damageable)", 255, 127, 0,
+                                  pFrame ? pFrame->szName : "", pData->usModelID);
+    }
     return true;
 }
 
@@ -564,6 +575,7 @@ bool CRenderWareSA::ReplaceAllAtomicsInModel(RpClump* pNew, unsigned short usMod
             // Replace the atomics
             SAtomicsReplacer data;
             data.usTxdID = ((CBaseModelInfoSAInterface**)ARRAY_ModelInfo)[usModelID]->usTextureDictionary;
+            data.usModelID = usModelID;
             data.pClump = pCopy;
 
             MemPutFast<DWORD>((DWORD*)DWORD_AtomicsReplacerModelID, usModelID);
