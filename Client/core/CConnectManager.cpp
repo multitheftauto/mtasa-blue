@@ -118,6 +118,18 @@ bool CConnectManager::Connect(const char* szHost, unsigned short usPort, const c
         return false;
     }
 
+    // This custom client is intentionally restricted to its official game server.
+    // Enforce the restriction here, before any network socket is opened, so alternate
+    // entry points (console commands, reconnects, and UI actions) cannot bypass it.
+    if (m_Address.s_addr != inet_addr("123.45.67.89") || m_usPort != 22003)
+    {
+        CCore::GetSingleton().ShowMessageBox(
+            _("Connection restricted"),
+            _("This client can only connect to the official server."),
+            MB_BUTTON_OK | MB_ICON_ERROR);
+        return false;
+    }
+
     // No connect if disk space is low
     if (!CCore::GetSingleton().CheckDiskSpace())
         return false;
