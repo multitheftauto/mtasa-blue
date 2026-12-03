@@ -827,7 +827,7 @@ void CRenderWareSA::GetModelTextureNames(std::vector<SString>& outNameList, usho
     }
 
     if (bLoadedModel)
-        reinterpret_cast<void(__cdecl*)(std::uint32_t)>(FUNC_RemoveModel)(usModelId);
+        pGame->GetStreaming()->RemoveModel(usModelId);
 }
 
 ////////////////////////////////////////////////////////////////
@@ -896,7 +896,7 @@ bool CRenderWareSA::GetModelTextures(std::vector<std::tuple<std::string, CPixels
     }
 
     if (bLoadedModel)
-        reinterpret_cast<void(__cdecl*)(std::uint32_t)>(FUNC_RemoveModel)(usModelId);
+        pGame->GetStreaming()->RemoveModel(usModelId);
 
     return true;
 }
