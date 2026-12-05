@@ -1238,8 +1238,8 @@ static void __declspec(naked) HOOK_CPhysical__ApplyAirResistance()
 
 // Fixes excessive chassis roll acceleration and violent swaying at high FPS by scaling the lateral impulse by delta time.
 #define HOOKPOS_CDoor__Process_ChassisImpulse  0x6F42D5
-#define HOOKSIZE_CDoor__Process_ChassisImpulse 0xE
-static const unsigned int     RETURN_CDoor__Process_ChassisImpulse = 0x6F42E3;
+#define HOOKSIZE_CDoor__Process_ChassisImpulse 0x6
+static const unsigned int     RETURN_CDoor__Process_ChassisImpulse = 0x6F42DB;
 static void __declspec(naked) HOOK_CDoor__Process_ChassisImpulse()
 {
     MTA_VERIFY_HOOK_LOCAL_SIZE;
@@ -1250,9 +1250,6 @@ static void __declspec(naked) HOOK_CDoor__Process_ChassisImpulse()
         fld ds:[0x872328]           // 0.025f (DOOR_APPLY_RATE_CHASSIS)
         fmul ds:[0xB7CB5C]          // CTimer::ms_fTimeStep
         fdiv kOriginalTimeStep      // 50.0f / 30.0f (1.6666667f)
-        fmul st, st(1)              // * z
-        fadd dword ptr [esi+0x14]   // + m_fAngVel
-        fstp dword ptr [esi+0x14]   // store m_fAngVel
         jmp RETURN_CDoor__Process_ChassisImpulse
     }
     // clang-format on
