@@ -9,8 +9,8 @@ local CEF_URL_PREFIX = "https://cef-builds.spotifycdn.com/cef_binary_"
 local CEF_URL_SUFFIX = "_windows32_minimal.tar.bz2"
 
 -- Change here to update CEF version
-local CEF_VERSION = "152.0.5+gb129680+chromium-152.0.7977.54"
-local CEF_HASH = "ad0a3de19a23791cdbeb7eea11ad3af4e2216ea818f047d24c9114c721661c2f"
+local CEF_VERSION = "158.0.7+g8900448+chromium-158.0.8127.108"
+local CEF_HASH = "490853c442a2008a9e88c33ea05fbfa55d716a54254f2b526e3371961b65adcb"
 
 -- Stuck in the past for maetro
 if os.getenv("MTA_MAETRO") == "true" then
