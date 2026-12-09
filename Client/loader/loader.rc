@@ -7,10 +7,15 @@
 //
 // Generated from the TEXTINCLUDE 2 resource.
 //
-#include "afxres.h"
+#include "winres.h"
 
 /////////////////////////////////////////////////////////////////////////////
 #undef APSTUDIO_READONLY_SYMBOLS
+
+// winres.h comes from the Windows SDK and keeps the build free of the Visual Studio
+// MFC component. It does not define IDC_STATIC, which the GROUPBOX rows below use as
+// their blank label id, so define it here as -1, the standard no-control id.
+#define IDC_STATIC (-1)
 
 /////////////////////////////////////////////////////////////////////////////
 // English (U.S.) resources
@@ -34,7 +39,7 @@ END
 
 2 TEXTINCLUDE 
 BEGIN
-    "#include ""afxres.h""\r\n"
+    "#include ""winres.h""\r\n"
     "\0"
 END
 
