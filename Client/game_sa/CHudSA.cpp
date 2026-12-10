@@ -734,8 +734,8 @@ void CHudSA::RenderArmorBar(int x, int y)
     }
 
     // Use custom position/size?
-    bool useCustomPosition = componentProperties.hpBar.placement.useCustomPosition;
-    bool useCustomSize = componentProperties.hpBar.placement.useCustomSize;
+    bool useCustomPosition = componentProperties.armorBar.placement.useCustomPosition;
+    bool useCustomSize = componentProperties.armorBar.placement.useCustomSize;
 
     const float   posX = useCustomPosition ? componentProperties.armorBar.placement.customX : static_cast<float>(x);
     const float   posY = useCustomPosition ? componentProperties.armorBar.placement.customY : static_cast<float>(y);
