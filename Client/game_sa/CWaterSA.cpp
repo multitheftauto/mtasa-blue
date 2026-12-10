@@ -163,7 +163,7 @@ bool CWaterPolySA::ContainsPoint(float fX, float fY)
         pFrom->GetPosition(vecFrom);
         pTo->GetPosition(vecTo);
 
-        if ((vecFrom.fY > fY) != (vecTo.fY > fY) && fX < vecFrom.fX + (vecTo.fX - vecFrom.fX) * (fY - vecFrom.fX) / (vecTo.fY - vecFrom.fY))
+        if ((vecFrom.fY > fY) != (vecTo.fY > fY) && fX < vecFrom.fX + (vecTo.fX - vecFrom.fX) * (fY - vecFrom.fY) / (vecTo.fY - vecFrom.fY))
             bInside = !bInside;
     }
     return bInside;
