@@ -22,9 +22,9 @@ public:
     signed char    GetInterior() { return m_cInterior; }
 
 private:
+    // m_cInterior -1 means all interiors. Plain char is unsigned on ARM, where -1 would turn into 255
     unsigned short m_usModel;
     CVector        m_vecPos;
     float          m_fRadius;
-    // -1 means all interiors. Plain char is unsigned on ARM, where -1 would turn into 255
     signed char    m_cInterior;
 };
