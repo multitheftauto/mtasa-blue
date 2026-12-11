@@ -20,6 +20,7 @@
 #include "SharedUtil.IntTypes.h"
 #include "SharedUtil.Misc.h"
 #include "SharedUtil.Buffer.h"
+#include "SharedUtil.Memory.h"
 #include <algorithm>
 #include <atomic>
 #include <cctype>
@@ -145,6 +146,10 @@ bool SharedUtil::FileLoad(const SString& strFilename, SString& strBuffer, int iM
 
 bool SharedUtil::FileLoad(std::nothrow_t, const SString& filePath, SString& outBuffer, size_t maxSize, size_t offset) noexcept
 {
+    // Without this, the new handler from SetMemoryAllocationFailureHandler ends the process before
+    // std::bad_alloc reaches the catch blocks below. Every allocation in this function must stay inside a try.
+    CAllocationFailureTolerance allocationFailureTolerance;
+
     outBuffer.clear();
 
     if (!File::IsPathSafe(filePath.c_str()))
