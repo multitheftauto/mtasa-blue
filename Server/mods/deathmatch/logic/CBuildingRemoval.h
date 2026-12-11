@@ -13,17 +13,18 @@
 class CBuildingRemoval
 {
 public:
-    CBuildingRemoval(unsigned short usModel, float fRadius, const CVector& vecPos, char cInterior);
+    CBuildingRemoval(unsigned short usModel, float fRadius, const CVector& vecPos, signed char cInterior);
     ~CBuildingRemoval();
 
     float          GetRadius() { return m_fRadius; }
     const CVector& GetPosition() { return m_vecPos; }
     unsigned short GetModel() { return m_usModel; }
-    char           GetInterior() { return m_cInterior; }
+    signed char    GetInterior() { return m_cInterior; }
 
 private:
     unsigned short m_usModel;
     CVector        m_vecPos;
     float          m_fRadius;
-    char           m_cInterior;
+    // -1 means all interiors. Plain char is unsigned on ARM, where -1 would turn into 255
+    signed char    m_cInterior;
 };
