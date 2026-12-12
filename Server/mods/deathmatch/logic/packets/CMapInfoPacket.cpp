@@ -350,7 +350,7 @@ bool CMapInfoPacket::Write(NetBitStreamInterface& BitStream) const
         BitStream.Write(pBuildingRemoval->GetPosition().fX);
         BitStream.Write(pBuildingRemoval->GetPosition().fY);
         BitStream.Write(pBuildingRemoval->GetPosition().fZ);
-        BitStream.Write(pBuildingRemoval->GetInterior());
+        BitStream.Write(static_cast<char>(pBuildingRemoval->GetInterior()));
     }
     BitStream.WriteBit(false);
 

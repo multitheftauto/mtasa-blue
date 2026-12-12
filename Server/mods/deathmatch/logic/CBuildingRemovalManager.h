@@ -19,9 +19,9 @@ class CBuildingRemovalManager
 public:
     CBuildingRemovalManager();
     ~CBuildingRemovalManager();
-    void CreateBuildingRemoval(unsigned short usModel, float fRadius, const CVector& vecPos, char cInterior);
+    void CreateBuildingRemoval(unsigned short usModel, float fRadius, const CVector& vecPos, signed char cInterior);
     void ClearBuildingRemovals();
-    void RestoreWorldModel(unsigned short usModel, float fRadius, const CVector& vecPos, char cInterior);
+    void RestoreWorldModel(unsigned short usModel, float fRadius, const CVector& vecPos, signed char cInterior);
 
     std::multimap<unsigned short, CBuildingRemoval*>::const_iterator IterBegin() { return m_BuildingRemovals.begin(); };
     std::multimap<unsigned short, CBuildingRemoval*>::const_iterator IterEnd() { return m_BuildingRemovals.end(); };
