@@ -39,7 +39,6 @@ if os.target() == "windows" then
 		language "C++"
 		kind "StaticLib"
 		targetname "lua5.1c"
-		targetdir(buildpath("mods/deathmatch"))
 
 		vpaths {
 			["Headers"] = "**.h",
