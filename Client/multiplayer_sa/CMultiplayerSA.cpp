@@ -247,8 +247,9 @@ DWORD JMP_CEntity_IsOnScreen_FixObjectsScale = 0x53457C;
 DWORD RETURN_CClothes_RebuildPlayera = 0x5A82C8;
 DWORD RETURN_CClothes_RebuildPlayerb = 0x5A837F;
 
-#define HOOKPOS_CProjectileInfo_FindPlayerPed     0x739321
-#define HOOKPOS_CProjectileInfo_FindPlayerVehicle 0x739570
+#define HOOKPOS_CProjectileInfo_FindPlayerPed       0x739321
+#define HOOKPOS_CProjectileInfo_FindPlayerPed_Accel 0x739559
+#define HOOKPOS_CProjectileInfo_FindPlayerVehicle   0x739570
 
 #define HOOKPOS_CHeli_ProcessHeliKill 0x6DB201
 DWORD RETURN_CHeli_ProcessHeliKill_RETN_Cancel = 0x6DB9E0;
@@ -736,6 +737,7 @@ void CMultiplayerSA::InitHooks()
 
     // Fix for projectiles firing too fast locally.
     HookInstallCall((DWORD)HOOKPOS_CProjectileInfo_FindPlayerPed, (DWORD)HOOK_CProjectileInfo_Update_FindLocalPlayer_FindLocalPlayerVehicle);
+    HookInstallCall((DWORD)HOOKPOS_CProjectileInfo_FindPlayerPed_Accel, (DWORD)HOOK_CProjectileInfo_Update_FindLocalPlayer_FindLocalPlayerVehicle);
     HookInstallCall((DWORD)HOOKPOS_CProjectileInfo_FindPlayerVehicle, (DWORD)HOOK_CProjectileInfo_Update_FindLocalPlayer_FindLocalPlayerVehicle);
 
     HookInstall((DWORD)HOOKPOS_CHeli_ProcessHeliKill, (DWORD)HOOK_CHeli_ProcessHeliKill, 6);
