@@ -358,7 +358,7 @@ bool CConsoleCommands::Say(CConsole* pConsole, const char* szInArguments, CClien
         if (szInArguments)
         {
             // Strip any unwanted characters
-            COPY_CSTR_TO_TEMP_BUFFER(szArguments, szInArguments, 256);
+            COPY_CSTR_TO_TEMP_BUFFER(szArguments, szInArguments, MAX_CHAT_LENGTH * 4 + 1);
             stripControlCodes(szArguments);
 
             // Long/short enough?
@@ -372,7 +372,7 @@ bool CConsoleCommands::Say(CConsole* pConsole, const char* szInArguments, CClien
                 if (szNick)
                 {
                     SString strEcho;
-                    char    szEcho[MAX_CHATECHO_LENGTH];
+                    char    szEcho[MAX_CHATECHO_LENGTH * 4];
                     szEcho[0] = '\0';
 
                     switch (pClient->GetClientType())
@@ -416,8 +416,8 @@ bool CConsoleCommands::Say(CConsole* pConsole, const char* szInArguments, CClien
                         case CClient::CLIENT_REMOTECLIENT:
                         {
                             // Populate a chat message
-                            snprintf(szEcho, MAX_CHATECHO_LENGTH, "%s: %s", szNick, szArguments);
-                            szEcho[MAX_CHATECHO_LENGTH - 1] = '\0';
+                            snprintf(szEcho, sizeof(szEcho), "%s: %s", szNick, szArguments);
+                            szEcho[sizeof(szEcho) - 1] = '\0';
 
                             // Log it in the console
                             CLogger::LogPrintf("ADMINCHAT: %s: %s\n", szNick, szArguments);
@@ -429,8 +429,8 @@ bool CConsoleCommands::Say(CConsole* pConsole, const char* szInArguments, CClien
                         case CClient::CLIENT_CONSOLE:
                         {
                             // Populate a chat message
-                            snprintf(szEcho, MAX_CHATECHO_LENGTH, "%s: %s", szNick, szArguments);
-                            szEcho[MAX_CHATECHO_LENGTH - 1] = '\0';
+                            snprintf(szEcho, sizeof(szEcho), "%s: %s", szNick, szArguments);
+                            szEcho[sizeof(szEcho) - 1] = '\0';
 
                             // Log it in the console
                             CLogger::LogPrintf("CONSOLECHAT: %s\n", szArguments);
@@ -442,8 +442,8 @@ bool CConsoleCommands::Say(CConsole* pConsole, const char* szInArguments, CClien
                         case CClient::CLIENT_SCRIPT:
                         {
                             // Populate a chat message
-                            snprintf(szEcho, MAX_CHATECHO_LENGTH, "%s: %s", szNick, szArguments);
-                            szEcho[MAX_CHATECHO_LENGTH - 1] = '\0';
+                            snprintf(szEcho, sizeof(szEcho), "%s: %s", szNick, szArguments);
+                            szEcho[sizeof(szEcho) - 1] = '\0';
 
                             // Log it in the console
                             CLogger::LogPrintf("SCRIPTCHAT: %s\n", szEcho);
@@ -498,7 +498,7 @@ bool CConsoleCommands::TeamSay(CConsole* pConsole, const char* szInArguments, CC
                 if (szInArguments)
                 {
                     // Strip any unwanted characters
-                    COPY_CSTR_TO_TEMP_BUFFER(szArguments, szInArguments, 256);
+                    COPY_CSTR_TO_TEMP_BUFFER(szArguments, szInArguments, MAX_CHAT_LENGTH * 4 + 1);
                     stripControlCodes(szArguments);
 
                     // Long/short enough?
@@ -580,10 +580,10 @@ bool CConsoleCommands::Msg(CConsole* pConsole, const char* szInArguments, CClien
         if (szInArguments)
         {
             // Strip any unwanted characters
-            COPY_CSTR_TO_TEMP_BUFFER(szArguments, szInArguments, 256);
+            COPY_CSTR_TO_TEMP_BUFFER(szArguments, szInArguments, MAX_CHAT_LENGTH * 4 + 1);
             stripControlCodes(szArguments);
 
-            COPY_CSTR_TO_TEMP_BUFFER(szBuffer, szArguments, 256);
+            COPY_CSTR_TO_TEMP_BUFFER(szBuffer, szArguments, MAX_CHAT_LENGTH * 4 + 1);
 
             char* szPlayer = strtok(szBuffer, " ");
             char* szMessage = strtok(NULL, "\0");
