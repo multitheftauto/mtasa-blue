@@ -80,6 +80,7 @@ DWORD RETURN_CProjectile__CProjectile = 0x4037B3;
 CPools* m_pools = 0;
 
 #define VAR_CWorld_IncludeCarTyres 0xb7cd70  // Used for CWorld_ProcessLineOfSight
+#define VAR_TaskUseGunIdString     0x86D760
 
 void InitFireInstantHit_MidHooks();
 void InitFireSniper_MidHooks();
@@ -425,6 +426,7 @@ static void __declspec(naked) HOOK_SkipAim()
 float*                     pTargetVector;
 static CEntitySAInterface* lookAtEntity = nullptr;
 static int                 offsetBoneTag = -1;
+static DWORD               lookAtIdString = 0;
 
 static void ProcessAkimboIKHook()
 {
@@ -514,22 +516,24 @@ static void __declspec(naked) HOOK_IKChainManager_LookAt()
     // clang-format off
     __asm
     {
-        // Grab the player ped, look-at entity, bone tag, and the vector pointer from the stack
+        // Grab the id string, player ped, look-at entity, bone tag, and the vector pointer from the stack
         mov         eax, [esp+24]
         mov         pTargetVector, eax
-        mov         eax, [esp+16]
+        mov         eax, [esp+20]
         mov         offsetBoneTag, eax
         mov         eax, [esp+12]
         mov         lookAtEntity, eax
         mov         eax, [esp+8]
         mov         pAPed, eax
+        mov         eax, [esp+4]
+        mov         lookAtIdString, eax
 
         // Store all the registers on the stack
         pushad
     }
     // clang-format on
 
-    ProcessAkimboIKHook();
+    if (lookAtIdString == VAR_TaskUseGunIdString) ProcessAkimboIKHook();
 
     // clang-format off
     __asm
