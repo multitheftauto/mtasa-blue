@@ -269,6 +269,33 @@ bool CPed::ReadSpecialData(const int iLine)
     return true;
 }
 
+void CPed::WriteSpecialData(CXMLNode* pNode)
+{
+    CElement::WriteSpecialData(pNode);
+
+    CXMLAttributes& attributes = pNode->GetAttributes();
+
+    attributes.Create("model")->SetValue(static_cast<int>(m_usModel));
+
+    attributes.Create("posX")->SetValue(m_vecPosition.fX);
+    attributes.Create("posY")->SetValue(m_vecPosition.fY);
+    attributes.Create("posZ")->SetValue(m_vecPosition.fZ);
+
+    attributes.Create("rotZ")->SetValue(ConvertRadiansToDegrees(m_fRotation));
+
+    attributes.Create("health")->SetValue(m_fHealth);
+    attributes.Create("armor")->SetValue(m_armor);
+
+    attributes.Create("interior")->SetValue(static_cast<int>(m_ucInterior));
+    attributes.Create("dimension")->SetValue(static_cast<int>(m_usDimension));
+
+    attributes.Create("collisions")->SetValue(m_bCollisionsEnabled);
+    attributes.Create("alpha")->SetValue(static_cast<int>(m_ucAlpha));
+    attributes.Create("frozen")->SetValue(m_bFrozen);
+    attributes.Create("headless")->SetValue(m_bHeadless);
+    attributes.Create("walkingStyle")->SetValue(m_iMoveAnim);
+}
+
 bool CPed::HasValidModel()
 {
     return CPedManager::IsValidModel(m_usModel);
@@ -384,7 +411,7 @@ float CPed::GetMaxHealth()
 
 const char* CPed::GetBodyPartName(unsigned char ucID)
 {
-    if (ucID <= NUMELMS(BodyPartNames))
+    if (ucID < NUMELMS(BodyPartNames))
     {
         return BodyPartNames[ucID].szName;
     }
@@ -537,26 +564,4 @@ void CPed::SetJackingVehicle(CVehicle* pVehicle)
 
     if (m_pJackingVehicle)
         m_pJackingVehicle->SetJackingPed(this);
-}
-
-void CPed::SetHasJetPack(bool bHasJetPack)
-{
-    if (m_bHasJetPack == bHasJetPack)
-        return;
-
-    m_bHasJetPack = bHasJetPack;
-
-    if (!bHasJetPack)
-        return;
-
-    // Set weapon slot to 0 if weapon is disabled with jetpack to avoid HUD and audio bugs
-    eWeaponType weaponType = static_cast<eWeaponType>(GetWeaponType(GetWeaponSlot()));
-    if (weaponType <= WEAPONTYPE_UNARMED)
-        return;
-
-    bool weaponEnabled;
-    CStaticFunctionDefinitions::GetJetpackWeaponEnabled(weaponType, weaponEnabled);
-
-    if (!weaponEnabled)
-        CStaticFunctionDefinitions::SetPedWeaponSlot(this, 0);
 }

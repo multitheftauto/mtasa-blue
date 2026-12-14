@@ -15,6 +15,7 @@
 #define BUGSUTIL_EXPORTS
 #include "StdInc.h"
 #include "CrashHandler.h"
+#include "PdbDirectoryDiscovery.h"
 #include "StackTraceHelpers.h"
 #include "CExceptionInformation_Impl.h"
 #include <SharedUtil.Detours.h>
@@ -31,7 +32,6 @@
 #include <cstring>
 #include <exception>
 #include <errno.h>
-#include <filesystem>
 #include <intrin.h>
 #include <malloc.h>
 #include <mutex>
@@ -43,11 +43,11 @@
 #if defined(_MSC_VER)
     #pragma comment(lib, "Psapi.lib")
 #endif
-#include <set>
 #include <signal.h>
 #include <stdio.h>
 #include <string>
 #include <string_view>
+#include <TlHelp32.h>
 #include <variant>
 #include <vector>
 #if defined(_MSC_VER)
@@ -103,6 +103,15 @@ void OutputDebugStringSafeImpl(const char* message)
     if (g_bCrashHandlerStackOverflow)
         return;
     if (message == nullptr)
+        return;
+
+    // Skip OutputDebugStringA when no debugger is attached.
+    //
+    // OutputDebugStringA raises an exception under the hood so a debugger
+    // can read the message; with no debugger attached the call is just
+    // unnecessary work and an extra exception-dispatch site. Suppressing it
+    // here is a robustness improvement on a path that runs frequently.
+    if (!IsDebuggerPresent())
         return;
 
     __try
@@ -367,6 +376,93 @@ static void StoreBasicExceptionInfo(_EXCEPTION_POINTERS* pException)
     }
 }
 
+// Fills the module identity fields of a record from the address that faulted.
+// Shared by the SEH path and the watchdog so both report the same module
+// identity, and so the two cant drift apart. Returns false when no module
+// could be resolved, leaving the caller free to decide whether to report it.
+// Failure is never allowed to reach the caller as an exception and never leaves
+// a blank module name, because module info is optional and the rest of the
+// record is what the report is for.
+static bool FillModuleInfo(ENHANCED_EXCEPTION_INFO& info, void* addressToResolve)
+{
+    std::array<char, 512> moduleBuffer{};
+    void*                 moduleBase{nullptr};
+
+    // Every statement that can throw lives inside this one block. The string
+    // assignments below allocate, and the callers cannot survive an escape:
+    // both keep a partially filled record only because nothing is thrown.
+    try
+    {
+        // Seed the fields with a label so a failure partway still leaves the
+        // record readable; each field that resolves overwrites its label.
+        info.moduleName = "Unknown";
+        info.moduleBaseName = "Unknown";
+        info.modulePathName = "Unknown";
+        info.moduleOffset = 0;
+
+        if (!CExceptionInformation_Impl::GetModule(addressToResolve, moduleBuffer.data(), static_cast<int>(moduleBuffer.size()), &moduleBase))
+        {
+            return false;
+        }
+
+        info.modulePathName = std::string{moduleBuffer.data()};
+
+        const std::string_view moduleView{moduleBuffer.data()};
+        if (const auto pos = moduleView.rfind('\\'); pos != std::string_view::npos)
+        {
+            info.moduleName = std::string{moduleView.substr(pos + 1)};
+            info.moduleBaseName = info.moduleName;
+        }
+        else
+        {
+            info.moduleName = std::string{moduleView};
+            info.moduleBaseName = info.moduleName;
+        }
+
+        // The offset is measured from addressToResolve, which is the return address
+        // rather than the fault address when the fault address was null.
+        if (moduleBase != nullptr)
+        {
+            const uintptr_t resolvedAddr{reinterpret_cast<uintptr_t>(addressToResolve)};
+            const uintptr_t baseAddr{reinterpret_cast<uintptr_t>(moduleBase)};
+
+            if (resolvedAddr >= baseAddr)
+            {
+                const uintptr_t offset{resolvedAddr - baseAddr};
+
+                if (offset <= UINT_MAX)
+                {
+                    info.moduleOffset = static_cast<uint>(offset);
+                }
+                else
+                {
+                    info.moduleOffset = 0;
+                    SafeDebugPrintPrefixed(DEBUG_PREFIX_CRASH, "FillModuleInfo - Module offset exceeds UINT_MAX\n");
+                }
+            }
+            else
+            {
+                info.moduleOffset = 0;
+                SafeDebugPrintPrefixed(DEBUG_PREFIX_CRASH, "FillModuleInfo - Exception address before module base\n");
+            }
+        }
+        else
+        {
+            info.moduleOffset = 0;
+        }
+
+        return true;
+    }
+    catch (...)
+    {
+        // Module info is optional: an allocation failure partway shouldnt discard
+        // the rest of the record. Fields that resolved keep their real values and
+        // the ones the failure never reached keep the labels seeded above, so no
+        // assignment happens here that could throw a second time.
+        return false;
+    }
+}
+
 static void LogEnhancedExceptionInfo(_EXCEPTION_POINTERS* pException)
 {
     if (pException == nullptr || pException->ExceptionRecord == nullptr)
@@ -416,9 +512,11 @@ static void LogEnhancedExceptionInfo(_EXCEPTION_POINTERS* pException)
         info.ss = pException->ContextRecord->SegSs;
         info.eflags = pException->ContextRecord->EFlags;
 
-        CExceptionInformation_Impl moduleHelper;
-        std::array<char, 512>      moduleBuffer{};
-        void*                      moduleBase{nullptr};
+        // Consumers read this to decide whether a stored record came from a real
+        // thread context. The context record was checked above, so it did. It says
+        // nothing about the module fields or the trace, which are filled below and
+        // may legitimately stay unset.
+        info.hasContext = true;
 
         // For EIP=0 crashes, resolve module from return address at [ESP] instead of EIP
         void*          addressToResolve{info.exceptionAddress};
@@ -449,60 +547,9 @@ static void LogEnhancedExceptionInfo(_EXCEPTION_POINTERS* pException)
             }
         }
 
-        if (moduleHelper.GetModule(addressToResolve, moduleBuffer.data(), static_cast<int>(moduleBuffer.size()), &moduleBase))
-        {
-            info.modulePathName = std::string{moduleBuffer.data()};
-
-            const std::string_view moduleView{moduleBuffer.data()};
-            if (const auto pos = moduleView.rfind('\\'); pos != std::string_view::npos)
-            {
-                info.moduleName = std::string{moduleView.substr(pos + 1)};
-                info.moduleBaseName = info.moduleName;
-            }
-            else
-            {
-                info.moduleName = std::string{moduleView};
-                info.moduleBaseName = info.moduleName;
-            }
-
-            if (moduleBase != nullptr)
-            {
-                // Use addressToResolve for offset calculation (handles EIP=0 return address case)
-                const uintptr_t resolvedAddr{reinterpret_cast<uintptr_t>(addressToResolve)};
-                const uintptr_t baseAddr{reinterpret_cast<uintptr_t>(moduleBase)};
-
-                if (resolvedAddr >= baseAddr)
-                {
-                    const uintptr_t offset{resolvedAddr - baseAddr};
-
-                    if (offset <= UINT_MAX)
-                    {
-                        info.moduleOffset = static_cast<uint>(offset);
-                    }
-                    else
-                    {
-                        info.moduleOffset = 0;
-                        SafeDebugPrintPrefixed(DEBUG_PREFIX_CRASH, "LogEnhancedExceptionInfo - Module offset exceeds UINT_MAX\n");
-                    }
-                }
-                else
-                {
-                    info.moduleOffset = 0;
-                    SafeDebugPrintPrefixed(DEBUG_PREFIX_CRASH, "LogEnhancedExceptionInfo - Exception address before module base\n");
-                }
-            }
-            else
-            {
-                info.moduleOffset = 0;
-            }
-        }
-        else
+        if (!FillModuleInfo(info, addressToResolve))
         {
             SafeDebugPrintPrefixed(DEBUG_PREFIX_CRASH, "LogEnhancedExceptionInfo - Failed to get module info\n");
-            info.moduleName = "Unknown";
-            info.moduleBaseName = "Unknown";
-            info.modulePathName = "Unknown";
-            info.moduleOffset = 0;
         }
 
         std::vector<std::string> stackTraceVec;
@@ -1172,11 +1219,15 @@ public:
     CleanUpCrashHandler() = default;
     ~CleanUpCrashHandler()
     {
-        std::scoped_lock lock{g_handlerStateMutex};
+        // Minimal teardown for process-exit/DLL-unload path.
+        // Avoid restoring detours/CRT handlers here: teardown order is unstable, and touching
+        // patched/global handler state late can crash (including /GS 0xC0000409 on exit).
+        // Keep SymCleanup for dbghelp resources, and avoid g_handlerStateMutex in this destructor.
 
         g_bStackCookieCaptureEnabled.store(false, std::memory_order_release);
         g_pfnCrashCallback.store(nullptr, std::memory_order_release);
 
+        // Release dbghelp symbol resources
         if (g_symbolsInitialized.exchange(false, std::memory_order_acq_rel))
         {
             if (HANDLE hProcess = g_symbolProcess.exchange(nullptr, std::memory_order_acq_rel); hProcess != nullptr)
@@ -1186,44 +1237,14 @@ public:
             }
         }
 
-        if (auto terminateHandler = g_pfnOrigTerminate.exchange(nullptr, std::memory_order_acq_rel); terminateHandler != nullptr)
-        {
-            std::set_terminate(terminateHandler);
-        }
-
-        if (auto newHandler = g_pfnOrigNewHandler.exchange(nullptr, std::memory_order_acq_rel); newHandler != nullptr)
-        {
-#if defined(_MSC_VER)
-            _set_new_handler(newHandler);
-#else
-            std::set_new_handler(newHandler);
-#endif
-        }
-
-        if (auto abortHandler = g_pfnOrigAbortHandler.exchange(nullptr, std::memory_order_acq_rel); abortHandler != nullptr)
-        {
-            signal(SIGABRT, abortHandler);
-        }
-
-        if (auto pureCallHandler = g_pfnOrigPureCall.exchange(nullptr, std::memory_order_acq_rel); pureCallHandler != nullptr)
-        {
-            _set_purecall_handler(pureCallHandler);
-        }
-
-        if (auto previousFilter = g_pfnOrigFilt.exchange(nullptr, std::memory_order_acq_rel); previousFilter != nullptr)
-        {
-            SetUnhandledExceptionFilter(previousFilter);
-        }
-
-        if (auto kernelSetUnhandled = g_pfnKernelSetUnhandledExceptionFilter.exchange(nullptr, std::memory_order_acq_rel); kernelSetUnhandled != nullptr)
-        {
-            g_kernelSetUnhandledExceptionFilterTrampoline = kernelSetUnhandled;
-            if (!SharedUtil::UndoFunctionDetour(g_kernelSetUnhandledExceptionFilterTrampoline, reinterpret_cast<void*>(RedirectedSetUnhandledExceptionFilter)))
-            {
-                SafeDebugOutput("CrashHandler: WARNING - Failed to undo SEH detour during cleanup\n");
-            }
-            g_kernelSetUnhandledExceptionFilterTrampoline = nullptr;
-        }
+        // Clear cached state without restoration in teardown path
+        g_pfnOrigTerminate.store(nullptr, std::memory_order_release);
+        g_pfnOrigNewHandler.store(nullptr, std::memory_order_release);
+        g_pfnOrigAbortHandler.store(nullptr, std::memory_order_release);
+        g_pfnOrigPureCall.store(nullptr, std::memory_order_release);
+        g_pfnOrigFilt.store(nullptr, std::memory_order_release);
+        g_pfnKernelSetUnhandledExceptionFilter.store(nullptr, std::memory_order_release);
+        g_kernelSetUnhandledExceptionFilterTrampoline = nullptr;
     }
 };
 
@@ -1247,64 +1268,14 @@ namespace CrashHandler
                                if (processDir.empty()) [[unlikely]]
                                    return;
 
-                               const std::filesystem::path rootPath{FromUTF8(processDir)};
-                               std::error_code             ec{};
+                               const auto directories = CrashHandler::Details::FindPdbDirectories({FromUTF8(processDir)});
+                               pdbDirs.reserve(directories.size());
 
-                               if (!std::filesystem::exists(rootPath, ec) || !std::filesystem::is_directory(rootPath, ec))
-                                   return;
-
-                               std::set<std::string> uniqueDirs;
-
-                               constexpr auto                                options = std::filesystem::directory_options::skip_permission_denied;
-                               std::filesystem::recursive_directory_iterator iter{rootPath, options, ec};
-
-                               if (ec) [[unlikely]]
-                                   return;
-
-                               constexpr auto maxDepth = 256u;
-
-                               for (const auto end = std::filesystem::recursive_directory_iterator{}; iter != end;)
+                               for (const auto& directory : directories)
                                {
-                                   if (iter.depth() > maxDepth) [[unlikely]]
-                                       iter.disable_recursion_pending();
-
-                                   std::error_code entryEc{};
-                                   const bool      isSymlink = iter->is_symlink(entryEc);
-
-                                   if (entryEc || isSymlink) [[unlikely]]
-                                   {
-                                       iter.increment(ec), ec ? ec.clear() : void();
-                                       continue;
-                                   }
-
-                                   const bool isRegularFile = iter->is_regular_file(entryEc);
-
-                                   if (entryEc) [[unlikely]]
-                                   {
-                                       iter.increment(ec), ec ? ec.clear() : void();
-                                       continue;
-                                   }
-
-                                   if (isRegularFile) [[likely]]
-                                   {
-                                       const auto extension = iter->path().extension().wstring();
-
-                                       if (extension.size() == 4 && (extension[0] == L'.') && (extension[1] == L'p' || extension[1] == L'P') &&
-                                           (extension[2] == L'd' || extension[2] == L'D') && (extension[3] == L'b' || extension[3] == L'B')) [[unlikely]]
-                                       {
-                                           const auto parentPath = iter->path().parent_path();
-                                           if (!parentPath.empty())
-                                           {
-                                               const auto parentStr = ToUTF8(parentPath.wstring());
-                                               uniqueDirs.insert(std::string{parentStr.c_str()});
-                                           }
-                                       }
-                                   }
-
-                                   iter.increment(ec), ec ? ec.clear() : void();
+                                   const auto utf8Directory = ToUTF8(directory.wstring());
+                                   pdbDirs.emplace_back(utf8Directory.c_str());
                                }
-
-                               pdbDirs.assign(uniqueDirs.begin(), uniqueDirs.end());
                            }
                            catch (...)
                            {
@@ -1319,7 +1290,7 @@ namespace CrashHandler
         return !GetPdbDirectories().empty();
     }
 
-    [[nodiscard]] static bool InitializeSymbolHandler()
+    [[nodiscard]] bool InitializeSymbolHandler()
     {
         std::scoped_lock lock{g_symbolMutex};
 
@@ -1579,7 +1550,7 @@ namespace CrashHandler
     SafeDebugOutput("========================================\n");
 
     // Warm up PDB detection early to avoid filesystem scan during crash handling
-    // This performs the recursive directory search now rather than during exception processing
+    // This checks the bounded client binary directories now rather than during exception processing
     const bool hasSymbols = CrashHandler::ProcessHasLocalDebugSymbols();
 
     SafeDebugOutput("========================================\n");
@@ -1805,93 +1776,21 @@ static bool ConfigureWerLocalDumps()
             }
 
             std::array<char, DEBUG_BUFFER_SIZE> debugBuffer{};
-            SAFE_DEBUG_PRINT_C(debugBuffer.data(), debugBuffer.size(), "CrashHandler: WerRegisterAppLocalDump failed with 0x%08X, trying registry fallback\n",
+            SAFE_DEBUG_PRINT_C(debugBuffer.data(), debugBuffer.size(),
+                               "CrashHandler: WerRegisterAppLocalDump failed with 0x%08X, registry fallback handled by loader\n",
                                static_cast<unsigned int>(hr));
         }
         else
         {
-            SafeDebugOutput("CrashHandler: WerRegisterAppLocalDump not available (Windows 10 1709+ required), trying registry fallback\n");
+            SafeDebugOutput("CrashHandler: WerRegisterAppLocalDump not available (Windows 10 1709+ required), registry fallback handled by loader\n");
         }
+        FreeLibrary(hWer);
     }
     else
     {
-        SafeDebugOutput("CrashHandler: Could not load wer.dll, trying registry fallback\n");
+        SafeDebugOutput("CrashHandler: Could not load wer.dll, registry fallback handled by loader\n");
     }
 
-    std::array<char, DEBUG_BUFFER_SIZE> debugBuffer{};
-
-    HKEY           hKey = nullptr;
-    const wchar_t* exeName = wcsrchr(modulePath, L'\\');
-    exeName = exeName ? exeName + 1 : modulePath;
-
-    wchar_t regPath[512]{};
-    _snwprintf_s(regPath, _countof(regPath), _TRUNCATE, L"SOFTWARE\\Microsoft\\Windows\\Windows Error Reporting\\LocalDumps\\%s", exeName);
-
-    // LocalDumps registry settings are only supported in HKEY_LOCAL_MACHINE (requires admin to write)
-    // First try to create/open with write access - succeeds if running as admin
-    // Use KEY_WOW64_64KEY to write to the 64-bit registry view.
-    // WER is a 64-bit system service that reads from the native 64-bit registry,
-    // not the WOW6432Node that 32-bit apps normally access.
-    LONG result = RegCreateKeyExW(HKEY_LOCAL_MACHINE, regPath, 0, nullptr, REG_OPTION_NON_VOLATILE, KEY_SET_VALUE | KEY_WOW64_64KEY, nullptr, &hKey, nullptr);
-    if (result == ERROR_SUCCESS)
-    {
-        // We have write access (running as admin) - update values to ensure correct path
-        // DumpType: 0=Custom, 1=MiniDump, 2=FullDump - use 1 for smaller dumps
-        DWORD dumpType = 1;
-        RegSetValueExW(hKey, L"DumpType", 0, REG_DWORD, reinterpret_cast<const BYTE*>(&dumpType), sizeof(dumpType));
-
-        DWORD dumpCount = 10;
-        RegSetValueExW(hKey, L"DumpCount", 0, REG_DWORD, reinterpret_cast<const BYTE*>(&dumpCount), sizeof(dumpCount));
-
-        RegSetValueExW(hKey, L"DumpFolder", 0, REG_EXPAND_SZ, reinterpret_cast<const BYTE*>(dumpPathW.c_str()),
-                       static_cast<DWORD>((dumpPathW.length() + 1) * sizeof(wchar_t)));
-
-        RegCloseKey(hKey);
-
-        SafeDebugOutput("CrashHandler: WER LocalDumps configured via registry (admin access)\n");
-        SafeDebugOutput("CrashHandler: Fail-fast exceptions should now generate dumps in mta\\dumps\\private\n");
-        return true;
-    }
-
-    // Can't write - check if key already exists and has correct values
-    result = RegOpenKeyExW(HKEY_LOCAL_MACHINE, regPath, 0, KEY_READ | KEY_WOW64_64KEY, &hKey);
-    if (result == ERROR_SUCCESS)
-    {
-        wchar_t existingPath[MAX_PATH]{};
-        DWORD   pathSize = sizeof(existingPath);
-        DWORD   pathType = 0;
-
-        bool pathCorrect = false;
-        if (RegQueryValueExW(hKey, L"DumpFolder", nullptr, &pathType, reinterpret_cast<BYTE*>(existingPath), &pathSize) == ERROR_SUCCESS)
-        {
-            if (pathType == REG_SZ || pathType == REG_EXPAND_SZ)
-            {
-                std::wstring existingPathStr(existingPath);
-                pathCorrect = (existingPathStr == dumpPathW);
-            }
-        }
-
-        RegCloseKey(hKey);
-
-        if (pathCorrect)
-        {
-            SafeDebugOutput("CrashHandler: WER LocalDumps registry key exists with correct path\n");
-            SafeDebugOutput("CrashHandler: Fail-fast exceptions should generate dumps in mta\\dumps\\private\n");
-            return true;
-        }
-        else
-        {
-            SAFE_DEBUG_PRINT_C(debugBuffer.data(), debugBuffer.size(), "CrashHandler: WARNING - WER LocalDumps exists but points to wrong path!\n");
-            SAFE_DEBUG_PRINT_C(debugBuffer.data(), debugBuffer.size(), "CrashHandler: Expected: %s\n", ToUTF8(dumpPathW).c_str());
-            SafeDebugOutput("CrashHandler: Run MTA as admin once OR reinstall to fix WER dump path\n");
-            return false;
-        }
-    }
-
-    // Neither write nor read succeeded - WER dumps won't work
-    SAFE_DEBUG_PRINT_C(debugBuffer.data(), debugBuffer.size(), "CrashHandler: Failed to access WER registry key in HKLM (error %ld)\n", result);
-    SafeDebugOutput("CrashHandler: WER LocalDumps requires either admin privileges or installer setup\n");
-    SafeDebugOutput("CrashHandler: NOTE: Reinstall MTA or run as admin once to enable WER crash dumps\n");
     return false;
 }
 
@@ -2627,7 +2526,18 @@ static void ReportCurrentCppException()
     if (!g_lastExceptionInfo)
         return FALSE;
 
-    *pExceptionInfo = *g_lastExceptionInfo;
+    // The copy allocates storage for its string members and can fail under
+    // memory pressure. Crash paths cannot let an exception unwind through
+    // them, so report no data and let the caller fall back.
+    try
+    {
+        *pExceptionInfo = *g_lastExceptionInfo;
+    }
+    catch (...)
+    {
+        return FALSE;
+    }
+
     return TRUE;
 }
 
@@ -2640,6 +2550,12 @@ static void ReportCurrentCppException()
         {
             return FALSE;
         }
+
+        // Keep a record that already identifies an exception. This capture
+        // has no code or address, so overwriting it would make every
+        // freshness check reject the stored crash data.
+        if (g_lastExceptionInfo && g_lastExceptionInfo->exceptionCode != 0)
+            return FALSE;
 
         ENHANCED_EXCEPTION_INFO info = {};
         info.capturedException = std::current_exception();
@@ -2817,6 +2733,7 @@ LONG __stdcall CrashHandlerExceptionFilter(EXCEPTION_POINTERS* pExPtrs)
             SafeDebugOutput("SEH: FATAL - Stack overflow detected - _resetstkoflw() failed\n");
             // If we can't reset the stack, we can't safely do anything else.
             // Attempting to log or call handlers will likely trigger another overflow immediately.
+            bHandlerActive.store(false, std::memory_order_release);
             return EXCEPTION_CONTINUE_SEARCH;
         }
     }
@@ -2999,17 +2916,26 @@ namespace
         alignas(hardware_destructive_interference_size) std::atomic<DWORD> targetThreadId{0};
         alignas(hardware_destructive_interference_size) std::atomic<DWORD> timeoutSeconds{20};
 
-        // Non-atomic handle doesn't need cache-line alignment
+        // Non-atomic handles don't need cache-line alignment
         HANDLE watchdogThreadHandle{nullptr};
+        // Manual-reset event used to wake the watchdog from its check-interval wait so it can
+        // observe shouldStop immediately. Without this, the thread polls every 500 ms and
+        // shutdown could otherwise wait close to a full interval before the thread exits.
+        HANDLE stopEvent{nullptr};
 
         ~WatchdogState()
         {
-            // Note: watchdogThreadHandle should be closed by StopWatchdogThread,
-            // but we close it here as a safety measure in case of abnormal termination
+            // Note: handles should be closed by StopWatchdogThread,
+            // but we close them here as a safety measure in case of abnormal termination
             if (watchdogThreadHandle != nullptr && watchdogThreadHandle != INVALID_HANDLE_VALUE)
             {
                 CloseHandle(watchdogThreadHandle);
                 watchdogThreadHandle = nullptr;
+            }
+            if (stopEvent != nullptr && stopEvent != INVALID_HANDLE_VALUE)
+            {
+                CloseHandle(stopEvent);
+                stopEvent = nullptr;
             }
         }
     };
@@ -3027,7 +2953,21 @@ namespace
 
     inline WatchdogState g_watchdogState{};
 
-    [[nodiscard]] static bool TriggerWatchdogException(HANDLE targetThread, DWORD targetThreadId)
+    static bool TryGenerateWatchdogDump(EXCEPTION_POINTERS* pExPtrs, CExceptionInformation_Impl* pExInfo)
+    {
+        __try
+        {
+            CCrashDumpWriter::DumpCoreLog(pExPtrs, pExInfo);
+            CCrashDumpWriter::DumpMiniDump(pExPtrs, pExInfo);
+            return true;
+        }
+        __except (EXCEPTION_EXECUTE_HANDLER)
+        {
+            return false;
+        }
+    }
+
+    [[nodiscard]] static bool TriggerWatchdogException(HANDLE targetThread, DWORD targetThreadId, bool dumpOnly = false)
     {
         AddReportLog(9300, SString("Watchdog freeze detected after %u seconds (thread %u)", g_watchdogState.timeoutSeconds.load(std::memory_order_relaxed),
                                    targetThreadId));
@@ -3076,9 +3016,24 @@ namespace
         std::vector<std::string> stackTraceVec{};
         const auto               stackCaptured = CaptureUnifiedStackTrace(&exceptionPointers, 32, &stackTraceVec);
 
+        // Snapshot the return address for the EIP=0 case while the thread is
+        // still suspended, before resume makes the stack live again.
+        void* watchdogEip0ReturnAddress{nullptr};
+        if (context.Eip == 0)
+        {
+            const auto espAddr{static_cast<uintptr_t>(context.Esp)};
+            const auto pReturnAddress{reinterpret_cast<void* const*>(espAddr)};
+
+            if (SharedUtil::IsReadablePointer(pReturnAddress, sizeof(void*)))
+            {
+                watchdogEip0ReturnAddress = *pReturnAddress;
+            }
+        }
+
         // Now we can safely resume the thread - we have everything we need
         if (ResumeThread(targetThread) == static_cast<DWORD>(-1))
         {
+            OutputDebugStringA("WATCHDOG: Failed to resume thread after stack capture\n");
             AddReportLog(9304, SString("Watchdog failed to resume thread %u after stack capture", targetThreadId));
             // Continue anyway - we still want the crash dump even if resume failed
         }
@@ -3123,6 +3078,29 @@ namespace
                     info.gs = s_capturedContext.SegGs;
                     info.eflags = s_capturedContext.EFlags;
 
+                    // Consumers read this to decide whether a stored record came from
+                    // a real thread context. The context was captured from the live
+                    // thread above, so it did. It says nothing about the module fields
+                    // or the trace, which are filled below and may stay unset.
+                    info.hasContext = true;
+
+                    // Resolve the module containing the frozen instruction so the
+                    // watchdog report carries the same module identity the SEH path
+                    // provides. A frozen thread can sit at EIP=0 (jump to null), so
+                    // fall back to the return address captured from [ESP] before
+                    // the thread resumed, like the SEH path does.
+                    void* addressToResolve{exceptionRecord.ExceptionAddress};
+
+                    if (addressToResolve == nullptr)
+                    {
+                        addressToResolve = watchdogEip0ReturnAddress;
+                    }
+
+                    // Module identity is optional metadata for a freeze report, so a
+                    // resolution miss is not reported from here; the record is still
+                    // worth storing for the registers and the stack trace above.
+                    FillModuleInfo(info, addressToResolve);
+
                     // Use the stack trace we captured while thread was suspended
                     if (stackCaptured != FALSE && !stackTraceVec.empty())
                     {
@@ -3151,6 +3129,44 @@ namespace
             }
         }
 
+        if (dumpOnly)
+        {
+            // Write dump without dialog or termination so the
+            // contributor can continue debugging after a breakpoint pause.
+            auto* pExInfo = new (std::nothrow) CExceptionInformation_Impl;
+            if (pExInfo)
+            {
+                pExInfo->Set(exceptionRecord.ExceptionCode, &exceptionPointers);
+
+                if (!TryGenerateWatchdogDump(&exceptionPointers, pExInfo))
+                {
+                    AddReportLog(9316, "Watchdog: SEH exception caught during dump generation");
+                }
+
+                delete pExInfo;
+            }
+            else
+            {
+                // The dump is this path's whole purpose; keep a signal on the
+                // skip so it is not read as a successful dump.
+                AddReportLog(9330, "Watchdog: failed to allocate dump-only report info");
+            }
+
+            // The process keeps running after a dump-only report, so the
+            // stored record must not survive into a later exception's dump
+            // where it could be mistaken for a fresh capture. Only retire a
+            // record that still belongs to this watchdog event; a concurrent
+            // thread's newer capture must be left in place.
+            if (std::unique_lock lock{g_exceptionInfoMutex, std::try_to_lock}; lock.owns_lock())
+            {
+                if (g_lastExceptionInfo && IsEnhancedInfoFreshFor(*g_lastExceptionInfo, exceptionRecord))
+                {
+                    g_lastExceptionInfo = std::nullopt;
+                }
+            }
+            return true;
+        }
+
         // Trigger the global exception handler
         CCrashDumpWriter::HandleExceptionGlobal(&exceptionPointers);
 
@@ -3163,6 +3179,19 @@ namespace
 
         constexpr auto kCheckInterval = std::chrono::milliseconds{500};
         static_assert(kCheckInterval.count() > 0, "Check interval must be positive");
+        constexpr DWORD kCheckIntervalMs = static_cast<DWORD>(kCheckInterval.count());
+
+        // Helper that sleeps for kCheckInterval but wakes immediately when StopWatchdogThread
+        // signals stopEvent. Returns true if the thread should exit (stop requested), false to continue.
+        const auto waitOrStop = [&]() -> bool
+        {
+            HANDLE ev = g_watchdogState.stopEvent;
+            if (ev != nullptr && ev != INVALID_HANDLE_VALUE)
+                return WaitForSingleObject(ev, kCheckIntervalMs) == WAIT_OBJECT_0;
+            // Fallback if the event somehow wasn't created: keep prior polling behavior
+            std::this_thread::sleep_for(kCheckInterval);
+            return g_watchdogState.shouldStop.load(std::memory_order_acquire);
+        };
 
         const auto targetThreadId = g_watchdogState.targetThreadId.load(std::memory_order_acquire);
 
@@ -3190,14 +3219,71 @@ namespace
             if (elapsed.count() >= static_cast<std::chrono::seconds::rep>(timeoutSecs))
             {
 #ifdef MTA_DEBUG
-                if (IsDebuggerPresent() == TRUE)
+                BOOL isDebuggerAttached = FALSE;
+                if (IsDebuggerPresent() != FALSE)
+                    isDebuggerAttached = TRUE;
+
+                if (isDebuggerAttached == FALSE)
+                    CheckRemoteDebuggerPresent(GetCurrentProcess(), &isDebuggerAttached);
+
+                if (isDebuggerAttached == FALSE)
                 {
+                    // Check if parent process (e.g. VS attached to the launcher) has a debugger
+                    if (HANDLE hSnapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0); hSnapshot != INVALID_HANDLE_VALUE)
+                    {
+                        PROCESSENTRY32 pe32{};
+                        pe32.dwSize = sizeof(pe32);
+                        if (Process32First(hSnapshot, &pe32))
+                        {
+                            const DWORD currentPid = GetCurrentProcessId();
+                            do
+                            {
+                                if (pe32.th32ProcessID == currentPid)
+                                {
+                                    if (HANDLE hParent = OpenProcess(PROCESS_QUERY_INFORMATION, FALSE, pe32.th32ParentProcessID))
+                                    {
+                                        CheckRemoteDebuggerPresent(hParent, &isDebuggerAttached);
+                                        CloseHandle(hParent);
+                                    }
+                                    break;
+                                }
+                            } while (Process32Next(hSnapshot, &pe32));
+                        }
+                        CloseHandle(hSnapshot);
+                    }
+                }
+
+                if (isDebuggerAttached != FALSE)
+                {
+                    // In debug builds with a debugger attached, the stall may just be a breakpoint pause.
+                    // Generate a dump so the frozen stack is collected, then
+                    // reset the heartbeat and keep monitoring instead of terminating.
+                    OutputDebugStringA("WATCHDOG: Freeze detected - generating dump (no termination)\n");
+
+                    AddReportLog(9311, SString("Watchdog detected freeze after %lld seconds (threshold %u, debugger attached)",
+                                               static_cast<long long>(elapsed.count()), timeoutSecs));
+
+                    // Keep the monitoring loop alive even if the dump-only
+                    // report fails; the heartbeat reset below must still run.
+                    try
+                    {
+                        const bool dumpTriggered = TriggerWatchdogException(targetThread.get(), targetThreadId, true);
+                        if (!dumpTriggered)
+                        {
+                            AddReportLog(9312, SString("Watchdog trigger failed for thread %u", targetThreadId));
+                        }
+                    }
+                    catch (...)
+                    {
+                        AddReportLog(9323, "Watchdog: dump-only report failed with an exception");
+                    }
+
                     g_watchdogState.lastHeartbeat.store(std::chrono::steady_clock::now(), std::memory_order_release);
-                    std::this_thread::sleep_for(kCheckInterval);
+                    if (waitOrStop())
+                        break;
                     continue;
                 }
 #endif
-
                 AddReportLog(9311, SString("Watchdog detected freeze after %lld seconds (threshold %u)", static_cast<long long>(elapsed.count()), timeoutSecs));
 
                 const bool triggered = TriggerWatchdogException(targetThread.get(), targetThreadId);
@@ -3210,7 +3296,8 @@ namespace
                 break;
             }
 
-            std::this_thread::sleep_for(kCheckInterval);
+            if (waitOrStop())
+                break;
         }
 
         AddReportLog(9313, "Watchdog thread stopping");
@@ -3249,6 +3336,21 @@ namespace
     g_watchdogState.shouldStop.store(false, std::memory_order_release);
     g_watchdogState.lastHeartbeat.store(std::chrono::steady_clock::now(), std::memory_order_release);
 
+    // Create (or reset) the stop event used to wake the watchdog from its wait on shutdown.
+    // Manual-reset so all wait sites see the signal until the thread exits.
+    if (g_watchdogState.stopEvent == nullptr)
+    {
+        g_watchdogState.stopEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+        if (g_watchdogState.stopEvent == nullptr)
+        {
+            AddReportLog(9321, SString("Watchdog failed to create stop event (error %lu) - falling back to polling", GetLastError()));
+        }
+    }
+    else
+    {
+        ResetEvent(g_watchdogState.stopEvent);
+    }
+
     constexpr unsigned int kStackSize = 0;
     const auto             threadHandle{reinterpret_cast<HANDLE>(_beginthreadex(nullptr, kStackSize, WatchdogThreadProc, nullptr, 0, nullptr))};
 
@@ -3279,18 +3381,32 @@ void BUGSUTIL_DLLINTERFACE __stdcall StopWatchdogThread()
     AddReportLog(9318, "Stopping watchdog thread");
     g_watchdogState.shouldStop.store(true, std::memory_order_release);
 
+    // Signal the stop event so the watchdog's interval-wait wakes immediately instead of
+    // sleeping up to kCheckInterval (~500 ms). Set after shouldStop so the wakeup observes it.
+    if (g_watchdogState.stopEvent != nullptr && g_watchdogState.stopEvent != INVALID_HANDLE_VALUE)
+    {
+        SetEvent(g_watchdogState.stopEvent);
+    }
+
     if (g_watchdogState.watchdogThreadHandle != nullptr && g_watchdogState.watchdogThreadHandle != INVALID_HANDLE_VALUE)
     {
-        constexpr DWORD kWaitTimeout = 5000;
+        // With the stop event the thread should exit within a single check cycle. Keep a 2 s
+        // safety cap to bound shutdown if the thread is genuinely wedged. We do not use
+        // TerminateThread here because it can leave CRT locks held, causing deadlocks during shutdown.
+        constexpr DWORD kWaitTimeout = 2000;
         if (const auto waitResult = WaitForSingleObject(g_watchdogState.watchdogThreadHandle, kWaitTimeout); waitResult != WAIT_OBJECT_0)
         {
-            AddReportLog(9319, "Watchdog thread forced termination");
-            TerminateThread(g_watchdogState.watchdogThreadHandle, 1);
-            WaitForSingleObject(g_watchdogState.watchdogThreadHandle, INFINITE);
+            AddReportLog(9319, "Watchdog thread did not exit in time, abandoning (no forced termination)");
         }
 
         CloseHandle(g_watchdogState.watchdogThreadHandle);
         g_watchdogState.watchdogThreadHandle = nullptr;
+    }
+
+    if (g_watchdogState.stopEvent != nullptr && g_watchdogState.stopEvent != INVALID_HANDLE_VALUE)
+    {
+        CloseHandle(g_watchdogState.stopEvent);
+        g_watchdogState.stopEvent = nullptr;
     }
 
     AddReportLog(9320, "Watchdog thread stopped");

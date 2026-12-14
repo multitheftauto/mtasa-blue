@@ -23,6 +23,7 @@ void InitRwFunctions()
     RwFrameTransform = (RwFrameTransform_t)0x007F0F70;
     RwFrameTranslate = (RwFrameTranslate_t)0x007F0E30;
     RpClumpForAllAtomics = (RpClumpForAllAtomics_t)0x00749B70;
+    RpGeometryForAllMaterials = (RpGeometryForAllMaterials_t)0x0074C790;
     RwFrameAddChild = (RwFrameAddChild_t)0x007F0B00;
     RpClumpAddAtomic = (RpClumpAddAtomic_t)0x0074A490;
     RpAtomicSetFrame = (RpAtomicSetFrame_t)0x0074BF20;
@@ -32,7 +33,6 @@ void InitRwFunctions()
     RwTexDictionarySetCurrent = (RwTexDictionarySetCurrent_t)0x007F3A70;
     RwTexDictionaryForAllTextures = (RwTexDictionaryForAllTextures_t)0x007F3730;
     RwTexDictionaryAddTexture = (RwTexDictionaryAddTexture_t)0x007F3980;
-    RwTexDictionaryRemoveTexture = (RwTexDictionaryRemoveTexture_t)0x007F39C0;
     RwTexDictionaryStreamWrite = (RwTexDictionaryStreamWrite_t)0x008049F0;
     rwD3D9NativeTextureRead = (rwD3D9NativeTextureRead_t)0x004CD820;
     RpPrtStdGlobalDataSetStreamEmbedded = (RpPrtStdGlobalDataSetStreamEmbedded_t)0x0041B350;
@@ -78,7 +78,6 @@ void InitRwFunctions()
     RpLightSetColor = (RpLightSetColor_t)0x00751A90;
     RwCameraClone = (RwCameraClone_t)0x007EF3B0;
     RpClumpClone = (RpClumpClone_t)0x00749F70;
-    RwTexDictionaryCreate = (RwTexDictionaryCreate_t)0x007F3600;
     RwTexDictionaryDestroy = (RwTexDictionaryDestroy_t)0x007F36A0;
     RwTextureDestroy = (RwTextureDestroy_t)0x007F3820;
     RwRasterUnlock = (RwRasterUnlock_t)0x007FAEC0;
@@ -98,13 +97,11 @@ void InitRwFunctions()
     LoadCollisionModel = (LoadCollisionModel_t)0x00537580;
     LoadCollisionModelVer2 = (LoadCollisionModelVer2_t)0x00537EE0;
     LoadCollisionModelVer3 = (LoadCollisionModelVer3_t)0x00537CE0;
-    LoadCollisionModelVer4 = (LoadCollisionModelVer4_t)0x00537AE0;
     CTxdStore_LoadTxd = (CTxdStore_LoadTxd_t)0x00731DD0;
     CTxdStore_GetTxd = (CTxdStore_GetTxd_t)0x00408340;
     CTxdStore_RemoveTxd = (CTxdStore_RemoveTxd_t)0x00731E90;
     CTxdStore_RemoveRef = (CTxdStore_RemoveRef_t)0x00731A30;
     CTxdStore_AddRef = (CTxdStore_AddRef_t)0x00731A00;
     CTxdStore_GetNumRefs = (CTxdStore_GetNumRefs_t)0x00731AA0;
-    CTxdStore_SetupTxdParent = (CTxdStore_SetupTxdParent_t)0x00731D50;
     CClothesBuilder_CopyTexture = (CClothesBuilder_CopyTexture_t)0x005A5730;
 }

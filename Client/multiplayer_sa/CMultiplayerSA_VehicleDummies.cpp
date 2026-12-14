@@ -66,15 +66,15 @@ static void __cdecl ApplyExhaustParticlesPosition(CVehicleSAInterface* vehicleIn
         bool    applyNegativeMainPosition = false;
         int16_t extras = vehicleInterface->m_upgrades[0];
 
-        if (static_cast<VehicleType>(vehicleInterface->m_nModelIndex) == VehicleType::VT_NRG500)
+        if (static_cast<VehicleType::Enum>(vehicleInterface->m_nModelIndex) == VehicleType::VT_NRG500)
         {
             applyNegativeMainPosition = extras != 0 && extras != 1;
         }
-        else if (static_cast<VehicleType>(vehicleInterface->m_nModelIndex) == VehicleType::VT_BF400)
+        else if (static_cast<VehicleType::Enum>(vehicleInterface->m_nModelIndex) == VehicleType::VT_BF400)
         {
             applyNegativeMainPosition = extras != 2;
         }
-        else if (static_cast<VehicleType>(vehicleInterface->m_nModelIndex) == VehicleType::VT_FCR900)
+        else if (static_cast<VehicleType::Enum>(vehicleInterface->m_nModelIndex) == VehicleType::VT_FCR900)
         {
             applyNegativeMainPosition = extras != 1;
         }
@@ -1083,6 +1083,12 @@ static void __declspec(naked) HOOK_CVehicle_GetPlaneGunsPosition()
         test    eax, eax
         jz      continueWithOriginalCode
 
+        // Check if VEH_GUN dummy (offset 0x9C) is uninitialized
+        mov     edx, [eax+9Ch]
+        or      edx, [eax+0A0h]
+        or      edx, [eax+0A4h]
+        jz      continueWithOriginalCode
+
         popad
         movsx   ecx, dx
         mov     eax, vehicleDummiesPositionArray
@@ -1128,6 +1134,12 @@ static void __declspec(naked) HOOK_CVehicle_GetPlaneOrdnancePosition()
 
         mov     eax, vehicleDummiesPositionArray
         test    eax, eax
+        jz      continueWithOriginalCode
+
+        // Check if VEH_GUN dummy (offset 0x9C) is uninitialized
+        mov     edx, [eax+9Ch]
+        or      edx, [eax+0A0h]
+        or      edx, [eax+0A4h]
         jz      continueWithOriginalCode
 
         popad

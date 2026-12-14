@@ -27,6 +27,7 @@ CBuilding::CBuilding(CElement* pParent, CBuildingManager* pBuildingManager) : CE
     m_model = 0xFFFF;
     m_bDoubleSided = false;
     m_bCollisionsEnabled = true;
+    m_ucAlpha = 255;
     m_pLowLodBuilding = nullptr;
     m_pHighLodBuilding = nullptr;
 
@@ -34,7 +35,7 @@ CBuilding::CBuilding(CElement* pParent, CBuildingManager* pBuildingManager) : CE
     pBuildingManager->AddToList(this);
 }
 
-CBuilding::CBuilding(const CBuilding& Copy) : CElement(Copy.m_pParent), m_pLowLodBuilding(Copy.m_pLowLodBuilding)
+CBuilding::CBuilding(const CBuilding& Copy) : CElement(Copy.m_pParent), m_pLowLodBuilding(nullptr)
 {
     // Init
     m_iType = CElement::BUILDING;
@@ -46,6 +47,7 @@ CBuilding::CBuilding(const CBuilding& Copy) : CElement(Copy.m_pParent), m_pLowLo
     m_vecPosition = Copy.m_vecPosition;
     m_vecRotation = Copy.m_vecRotation;
     m_bCollisionsEnabled = Copy.m_bCollisionsEnabled;
+    m_ucAlpha = Copy.m_ucAlpha;
     m_pHighLodBuilding = nullptr;
 
     // Add us to the manager's list
@@ -135,6 +137,28 @@ bool CBuilding::ReadSpecialData(const int iLine)
     return true;
 }
 
+void CBuilding::WriteSpecialData(CXMLNode* pNode)
+{
+    CElement::WriteSpecialData(pNode);
+
+    CXMLAttributes& attributes = pNode->GetAttributes();
+
+    attributes.Create("model")->SetValue(static_cast<int>(m_model));
+
+    attributes.Create("posX")->SetValue(m_vecPosition.fX);
+    attributes.Create("posY")->SetValue(m_vecPosition.fY);
+    attributes.Create("posZ")->SetValue(m_vecPosition.fZ);
+
+    CVector vecRotation = m_vecRotation;
+    ConvertRadiansToDegrees(vecRotation);
+    attributes.Create("rotX")->SetValue(vecRotation.fX);
+    attributes.Create("rotY")->SetValue(vecRotation.fY);
+    attributes.Create("rotZ")->SetValue(vecRotation.fZ);
+
+    attributes.Create("interior")->SetValue(static_cast<int>(m_ucInterior));
+    attributes.Create("collisions")->SetValue(m_bCollisionsEnabled);
+}
+
 void CBuilding::GetMatrix(CMatrix& matrix)
 {
     matrix.vPos = GetPosition();
@@ -200,8 +224,18 @@ bool CBuilding::SetLowLodBuilding(CBuilding* pNewLowLodBuilding) noexcept
     }
     else
     {
+        for (CBuilding* pBuilding = pNewLowLodBuilding; pBuilding; pBuilding = pBuilding->GetLowLodElement())
+        {
+            if (pBuilding == this)
+                return false;
+        }
+
         // Remove any previous link
         SetLowLodBuilding(nullptr);
+
+        // Unlink old high lod element
+        if (CBuilding* pOldHighLodBuilding = pNewLowLodBuilding->GetHighLodBuilding())
+            pOldHighLodBuilding->SetLowLodBuilding(nullptr);
 
         // Make new link
         m_pLowLodBuilding = pNewLowLodBuilding;

@@ -29,11 +29,8 @@ static void* ARRAY_ModelLoaded = (char*)CStreaming__ms_aInfoForModel + 0x10;
 
 #define FUNC_CStreaming__HasModelLoaded 0x4044C0
 
-#define NUM_INVALID_PTR_THRESHOLD 0x10000
-
 // CModelInfo/ARRAY_ModelInfo __thiscall to load/replace vehicle models
 #define FUNC_LoadVehicleModel 0x4C95C0
-#define FUNC_LoadClumpModel   0x4C4F70
 #define FUNC_LoadWeaponModel  0x4C9910
 #define FUNC_LoadPedModel     0x4C7340
 
@@ -46,7 +43,6 @@ static void* ARRAY_ModelInfo = *(void**)(0x403DA4 + 3);
 #define FUNC_CText_Get      0x6A0050
 #define FUNC_GetBoundingBox 0x4082F0
 
-#define FUNC_RemoveRef             0x4C4BB0
 #define FUNC_IsBoatModel           0x4c5a70
 #define FUNC_IsCarModel            0x4c5aa0
 #define FUNC_IsTrainModel          0x4c5ad0
@@ -339,28 +335,25 @@ static_assert(sizeof(CVehicleModelInfoSAInterface) == 0x308, "Invalid size of CV
 class CModelInfoSA : public CModelInfo
 {
 protected:
-    CBaseModelInfoSAInterface*                                                  m_pInterface;
-    DWORD                                                                       m_dwModelID;
-    DWORD                                                                       m_dwParentID;
-    DWORD                                                                       m_dwReferences;
-    DWORD                                                                       m_dwPendingInterfaceRef;
-    CColModel*                                                                  m_pCustomColModel;
-    CColModelSAInterface*                                                       m_pOriginalColModelInterface;
-    std::uint32_t                                                               m_colRefCount = 0;
-    unsigned short                                                              m_usColSlot = 0xFFFF;
-    std::uint16_t                                                               m_originalFlags = 0;
-    RpClump*                                                                    m_pCustomClump;
-    static std::map<unsigned short, int>                                        ms_RestreamTxdIDMap;
-    static std::map<DWORD, float>                                               ms_ModelDefaultLodDistanceMap;
-    static std::map<DWORD, unsigned short>                                      ms_ModelDefaultFlagsMap;
-    static std::map<DWORD, BYTE>                                                ms_ModelDefaultAlphaTransparencyMap;
-    static std::unordered_map<std::uint32_t, std::map<VehicleDummies, CVector>> ms_ModelDefaultDummiesPosition;
-    static std::map<DWORD, CTimeInfoSAInterface>                                ms_ModelDefaultModelTimeInfo;
-    static std::unordered_map<DWORD, unsigned short>                            ms_OriginalObjectPropertiesGroups;
-    static std::unordered_map<DWORD, std::pair<float, float>>                   ms_VehicleModelDefaultWheelSizes;
-    static std::map<unsigned short, int>                                        ms_DefaultTxdIDMap;
-    SVehicleSupportedUpgrades                                                   m_ModelSupportedUpgrades;
-    static void                                                                 ClearModelDefaults(DWORD modelId);
+    CBaseModelInfoSAInterface*                                                        m_pInterface;
+    DWORD                                                                             m_dwModelID;
+    DWORD                                                                             m_dwParentID;
+    DWORD                                                                             m_dwReferences;
+    DWORD                                                                             m_dwPendingInterfaceRef;
+    CColModel*                                                                        m_pCustomColModel;
+    CColModelSAInterface*                                                             m_pOriginalColModelInterface;
+    std::uint16_t                                                                     m_originalFlags = 0;
+    RpClump*                                                                          m_pCustomClump;
+    static std::map<unsigned short, int>                                              ms_RestreamTxdIDMap;
+    static std::map<DWORD, float>                                                     ms_ModelDefaultLodDistanceMap;
+    static std::map<DWORD, unsigned short>                                            ms_ModelDefaultFlagsMap;
+    static std::map<DWORD, BYTE>                                                      ms_ModelDefaultAlphaTransparencyMap;
+    static std::unordered_map<std::uint32_t, std::map<VehicleDummies::Enum, CVector>> ms_ModelDefaultDummiesPosition;
+    static std::map<CTimeInfoSAInterface*, CTimeInfoSAInterface*>                     ms_ModelDefaultModelTimeInfo;
+    static std::unordered_map<DWORD, unsigned short>                                  ms_OriginalObjectPropertiesGroups;
+    static std::unordered_map<DWORD, std::pair<float, float>>                         ms_VehicleModelDefaultWheelSizes;
+    static std::map<unsigned short, int>                                              ms_DefaultTxdIDMap;
+    SVehicleSupportedUpgrades                                                         m_ModelSupportedUpgrades;
 
 public:
     CModelInfoSA();
@@ -390,41 +383,37 @@ public:
 
     char* GetNameIfVehicle();
 
-    BYTE               GetVehicleType() const noexcept;
-    void               Request(EModelRequestType requestType, const char* szTag);
-    void               Remove();
-    bool               UnloadUnused();
-    bool               IsLoaded();
-    bool               DoIsLoaded();
-    unsigned short     GetFlags();
-    unsigned short     GetOriginalFlags();
-    void               SetIdeFlags(unsigned int uiFlags);
-    void               SetIdeFlag(eModelIdeFlag eIdeFlag, bool bState);
-    bool               GetIdeFlag(eModelIdeFlag eIdeFlag);
-    void               SetFlags(unsigned short usFlags);
-    static void        StaticResetFlags();
-    CBoundingBox*      GetBoundingBox();
-    [[nodiscard]] bool IsCollisionLoaded() const noexcept;
-    [[nodiscard]] bool IsRwObjectLoaded() const noexcept;
-    void               WaitForModelFullyLoaded(std::chrono::milliseconds timeout);
-    bool               IsValid();
-    bool               IsAllocatedInArchive() const noexcept;
-    float              GetDistanceFromCentreOfMassToBaseOfModel();
-    unsigned short     GetTextureDictionaryID();
-    void               SetTextureDictionaryID(unsigned short usID);
-    void               ResetTextureDictionaryID();
-    static void        StaticResetTextureDictionaries();
-    float              GetLODDistance();
-    float              GetOriginalLODDistance();
-    void               SetLODDistance(float fDistance, bool bOverrideMaxDistance = false);
-    static void        StaticResetLodDistances();
-    void               RestreamIPL();
-    static void        StaticFlushPendingRestreamIPL();
-    static void        StaticSetHooks();
-    bool               GetTime(char& cHourOn, char& cHourOff);
-    bool               SetTime(char cHourOn, char cHourOff);
-    static void        StaticResetModelTimes();
-    static void        ClearModelDefaults();
+    BYTE           GetVehicleType() const noexcept;
+    void           Request(EModelRequestType requestType, const char* szTag);
+    void           Remove();
+    bool           UnloadUnused();
+    bool           IsLoaded();
+    bool           DoIsLoaded();
+    unsigned short GetFlags();
+    unsigned short GetOriginalFlags();
+    void           SetIdeFlags(unsigned int uiFlags);
+    void           SetIdeFlag(eModelIdeFlag eIdeFlag, bool bState);
+    bool           GetIdeFlag(eModelIdeFlag eIdeFlag);
+    void           SetFlags(unsigned short usFlags);
+    static void    StaticResetFlags();
+    CBoundingBox*  GetBoundingBox();
+    bool           IsValid();
+    bool           IsAllocatedInArchive() const noexcept;
+    float          GetDistanceFromCentreOfMassToBaseOfModel();
+    unsigned short GetTextureDictionaryID();
+    void           SetTextureDictionaryID(unsigned short usID);
+    void           ResetTextureDictionaryID();
+    static void    StaticResetTextureDictionaries();
+    float          GetLODDistance();
+    float          GetOriginalLODDistance();
+    void           SetLODDistance(float fDistance, bool bOverrideMaxDistance = false);
+    static void    StaticResetLodDistances();
+    void           RestreamIPL();
+    static void    StaticFlushPendingRestreamIPL();
+    static void    StaticSetHooks();
+    bool           GetTime(char& cHourOn, char& cHourOff);
+    bool           SetTime(char cHourOn, char cHourOff);
+    static void    StaticResetModelTimes();
 
     void        SetAlphaTransparencyEnabled(bool bEnabled);
     bool        IsAlphaTransparencyEnabled();
@@ -433,7 +422,7 @@ public:
 
     void ModelAddRef(EModelRequestType requestType, const char* szTag);
     int  GetRefCount();
-    void RemoveRef(bool bRemoveExtraGTARef = false);
+    void RemoveRef();
     bool ForceUnload();
 
     // CVehicleModelInfo specific
@@ -445,14 +434,14 @@ public:
     void*        SetVehicleSuspensionData(void* pSuspensionLines);
     CVector      GetVehicleExhaustFumesPosition() override;
     void         SetVehicleExhaustFumesPosition(const CVector& vecPosition) override;
-    CVector      GetVehicleDummyDefaultPosition(VehicleDummies eDummy) override;
-    CVector      GetVehicleDummyPosition(VehicleDummies eDummy) override;
+    CVector      GetVehicleDummyDefaultPosition(VehicleDummies::Enum eDummy) override;
+    CVector      GetVehicleDummyPosition(VehicleDummies::Enum eDummy) override;
     bool         GetVehicleDummyPositions(std::array<CVector, static_cast<std::size_t>(VehicleDummies::VEHICLE_DUMMY_COUNT)>& positions) const override;
-    void         SetVehicleDummyPosition(VehicleDummies eDummy, const CVector& vecPosition) override;
+    void         SetVehicleDummyPosition(VehicleDummies::Enum eDummy, const CVector& vecPosition) override;
     void         ResetVehicleDummies(bool bRemoveFromDummiesMap);
     static void  ResetAllVehicleDummies();
-    float        GetVehicleWheelSize(ResizableVehicleWheelGroup eWheelGroup) override;
-    void         SetVehicleWheelSize(ResizableVehicleWheelGroup eWheelGroup, float fWheelSize) override;
+    float        GetVehicleWheelSize(ResizableVehicleWheelGroup::Enum eWheelGroup) override;
+    void         SetVehicleWheelSize(ResizableVehicleWheelGroup::Enum eWheelGroup, float fWheelSize) override;
     void         ResetVehicleWheelSizes(std::pair<float, float>* defaultSizes = nullptr) override;
     static void  ResetAllVehiclesWheelSizes();
 
@@ -477,11 +466,7 @@ public:
 
     void SetModelID(DWORD dwModelID) { m_dwModelID = dwModelID; }
 
-    RwObject* GetRwObject()
-    {
-        auto* pInterface = GetInterface();
-        return pInterface ? pInterface->pRwObject : NULL;
-    }
+    RwObject* GetRwObject() { return m_pInterface ? m_pInterface->pRwObject : NULL; }
 
     // CModelInfoSA methods
     void         MakePedModel(const char* szTexture);
@@ -491,8 +476,7 @@ public:
     void         MakeTimedObjectModel(ushort usBaseModelID);
     void         MakeClumpModel(ushort usBaseModelID);
     void         DeallocateModel();
-    unsigned int GetParentID() override { return m_dwParentID; }
-    void         SetParentID(unsigned int id) override { m_dwParentID = id; }
+    unsigned int GetParentID() { return m_dwParentID; };
 
     SVehicleSupportedUpgrades GetVehicleSupportedUpgrades() { return m_ModelSupportedUpgrades; }
 
@@ -507,9 +491,8 @@ public:
     // Vehicle towing functions
     bool IsTowableBy(CModelInfo* towingModel) override;
 
-    bool IsDynamic() override { return m_pInterface ? m_pInterface->usDynamicIndex != MODEL_PROPERTIES_GROUP_STATIC : false; };
+    bool IsDynamic() { return m_pInterface ? m_pInterface->usDynamicIndex != MODEL_PROPERTIES_GROUP_STATIC : false; };
     bool IsDamageableAtomic() override;
-    void ClearCustomModel() override;
 
     static bool IsVehicleModel(std::uint32_t model) noexcept;
 

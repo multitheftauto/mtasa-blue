@@ -7,10 +7,15 @@
 //
 // Generated from the TEXTINCLUDE 2 resource.
 //
-#include "afxres.h"
+#include "winres.h"
 
 /////////////////////////////////////////////////////////////////////////////
 #undef APSTUDIO_READONLY_SYMBOLS
+
+// winres.h comes from the Windows SDK and keeps the build free of the Visual Studio
+// MFC component. It does not define IDC_STATIC, which the GROUPBOX rows below use as
+// their blank label id, so define it here as -1, the standard no-control id.
+#define IDC_STATIC (-1)
 
 /////////////////////////////////////////////////////////////////////////////
 // English (U.S.) resources
@@ -34,7 +39,7 @@ END
 
 2 TEXTINCLUDE 
 BEGIN
-    "#include ""afxres.h""\r\n"
+    "#include ""winres.h""\r\n"
     "\0"
 END
 
@@ -81,7 +86,7 @@ BEGIN
 END
 
 IDD_CRASHED_DIALOG DIALOGEX 0, 0, 500, 480
-STYLE DS_SETFONT | DS_MODALFRAME | DS_FIXEDSYS | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
+STYLE DS_SETFONT | DS_FIXEDSYS | DS_CENTER | WS_POPUP | WS_CAPTION | WS_THICKFRAME
 CAPTION "MTA: San Andreas has encountered a problem"
 FONT 8, "MS Shell Dlg", 400, 0, 0x1
 BEGIN
@@ -90,7 +95,7 @@ BEGIN
     CONTROL         "Tick the check box to send this crash info to MTA devs using the 'internet'",IDC_SEND_DUMP_CHECK,
                     "Button",BS_AUTOCHECKBOX | BS_MULTILINE | BS_CENTER | WS_TABSTOP,18,395,464,13
     CTEXT           "Doing so will increase the chance of this crash being fixed.",IDC_SEND_DESC_STATIC,18,410,464,14
-    GROUPBOX        "",IDC_STATIC,12,382,476,46
+    GROUPBOX        "",IDC_CHECKBOX_GROUP,12,382,476,46
     GROUPBOX        "Crash information",IDC_CRASH_HEAD,7,7,486,368,BS_CENTER
     CTEXT           "Do you want to restart MTA: San Andreas ?",IDC_RESTART_QUESTION_STATIC,20,442,460,10
     EDITTEXT        IDC_CRASH_INFO_EDIT,15,22,470,345,ES_MULTILINE | ES_READONLY | ES_WANTRETURN | WS_VSCROLL | WS_HSCROLL

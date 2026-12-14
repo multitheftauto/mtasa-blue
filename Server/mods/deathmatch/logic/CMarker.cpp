@@ -156,6 +156,27 @@ bool CMarker::ReadSpecialData(const int iLine)
     return true;
 }
 
+void CMarker::WriteSpecialData(CXMLNode* pNode)
+{
+    CElement::WriteSpecialData(pNode);
+
+    CXMLAttributes& attributes = pNode->GetAttributes();
+
+    attributes.Create("posX")->SetValue(m_vecPosition.fX);
+    attributes.Create("posY")->SetValue(m_vecPosition.fY);
+    attributes.Create("posZ")->SetValue(m_vecPosition.fZ);
+
+    char szType[64];
+    if (CMarkerManager::TypeToString(m_ucType, szType))
+        attributes.Create("type")->SetValue(szType);
+
+    attributes.Create("color")->SetValue(XMLColorFromInt(m_Color.R, m_Color.G, m_Color.B, m_Color.A).c_str());
+    attributes.Create("size")->SetValue(m_fSize);
+
+    attributes.Create("interior")->SetValue(static_cast<int>(m_ucInterior));
+    attributes.Create("dimension")->SetValue(static_cast<int>(m_usDimension));
+}
+
 void CMarker::SetPosition(const CVector& vecPosition)
 {
     // Different from our current position?
@@ -334,48 +355,45 @@ void CMarker::SetTargetArrowProperties(const SColor color, float size) noexcept
 
 void CMarker::Callback_OnCollision(CColShape& Shape, CElement& Element)
 {
-    // Do not call on ourselves #7359
-    if (this == &Element)
-        return;
+    // Call the marker hit event
+    CLuaArguments Arguments;
+    Arguments.PushElement(&Element);                                  // Hit element
+    Arguments.PushBoolean(GetDimension() == Element.GetDimension());  // Matching dimension?
+    CallEvent("onMarkerHit", Arguments);
 
-    // Matching interior?
-    if (GetInterior() == Element.GetInterior())
+    if (IS_PLAYER(&Element))
     {
-        // Call the marker hit event
-        CLuaArguments Arguments;
-        Arguments.PushElement(&Element);                                  // Hit element
-        Arguments.PushBoolean(GetDimension() == Element.GetDimension());  // Matching dimension?
-        CallEvent("onMarkerHit", Arguments);
-
-        if (IS_PLAYER(&Element))
-        {
-            CLuaArguments Arguments2;
-            Arguments2.PushElement(this);                                      // marker
-            Arguments2.PushBoolean(GetDimension() == Element.GetDimension());  // Matching dimension?
-            Element.CallEvent("onPlayerMarkerHit", Arguments2);
-        }
+        CLuaArguments Arguments2;
+        Arguments2.PushElement(this);                                      // marker
+        Arguments2.PushBoolean(GetDimension() == Element.GetDimension());  // Matching dimension?
+        Element.CallEvent("onPlayerMarkerHit", Arguments2);
     }
 }
 
 void CMarker::Callback_OnLeave(CColShape& Shape, CElement& Element)
 {
-    // Matching interior?
-    if (GetInterior() == Element.GetInterior())
-    {
-        // Call the marker hit event
-        CLuaArguments Arguments;
-        Arguments.PushElement(&Element);                                  // Hit element
-        Arguments.PushBoolean(GetDimension() == Element.GetDimension());  // Matching dimension?
-        CallEvent("onMarkerLeave", Arguments);
+    // Call the marker leave event
+    CLuaArguments Arguments;
+    Arguments.PushElement(&Element);                                  // Hit element
+    Arguments.PushBoolean(GetDimension() == Element.GetDimension());  // Matching dimension?
+    CallEvent("onMarkerLeave", Arguments);
 
-        if (IS_PLAYER(&Element))
-        {
-            CLuaArguments Arguments2;
-            Arguments2.PushElement(this);                                      // marker
-            Arguments2.PushBoolean(GetDimension() == Element.GetDimension());  // Matching dimension?
-            Element.CallEvent("onPlayerMarkerLeave", Arguments2);
-        }
+    if (IS_PLAYER(&Element))
+    {
+        CLuaArguments Arguments2;
+        Arguments2.PushElement(this);                                      // marker
+        Arguments2.PushBoolean(GetDimension() == Element.GetDimension());  // Matching dimension?
+        Element.CallEvent("onPlayerMarkerLeave", Arguments2);
     }
+}
+
+bool CMarker::ShouldTrackCollision(CColShape& Shape, CElement& Element)
+{
+    // Do not call on ourselves #7359
+    if (this == &Element)
+        return false;
+
+    return GetInterior() == Element.GetInterior();
 }
 
 void CMarker::Callback_OnCollisionDestroy(CColShape* pCollision)

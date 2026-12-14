@@ -28,6 +28,7 @@ CClientSound::CClientSound(CClientManager* pManager, ElementID ID) : ClassInit(t
     m_bPan = true;
     m_fPan = 0.0f;
     m_bThrottle = false;
+    m_bStreamFailureWarned = false;
 
     m_uiBufferLength = 0;
     m_uiFrameNumberCreated = g_pClientGame->GetFrameCount();
@@ -495,7 +496,7 @@ bool CClientSound::SetLooped(bool bLoop)
     return true;
 }
 
-bool CClientSound::IsLooped(void) const
+bool CClientSound::IsLooped() const
 {
     return m_bLoop;
 }
@@ -597,6 +598,7 @@ float* CClientSound::GetWaveData(int iLength)
     }
     return NULL;
 }
+
 bool CClientSound::SetPanEnabled(bool bPan)
 {
     if (m_b3D)
@@ -679,7 +681,12 @@ bool CClientSound::SetFxEffect(uint uiFxEffect, bool bEnable)
     m_EnabledEffects[uiFxEffect] = bEnable;
 
     if (m_pAudio)
+    {
         m_pAudio->SetFxEffects(&m_EnabledEffects[0], NUMELMS(m_EnabledEffects));
+        // Report the BASS-effective outcome: an effect the OS doesn't provide
+        // (e.g. I3DL2REVERB on Windows 11 24H2, #4259) won't actually engage.
+        return m_pAudio->IsFxEffectEnabled(uiFxEffect) == bEnable;
+    }
 
     return true;
 }
@@ -688,6 +695,8 @@ bool CClientSound::IsFxEffectEnabled(uint uiFxEffect)
 {
     if (uiFxEffect >= NUMELMS(m_EnabledEffects))
         return false;
+    if (m_pAudio)
+        return m_pAudio->IsFxEffectEnabled(uiFxEffect);
     return m_EnabledEffects[uiFxEffect] ? true : false;
 }
 
@@ -730,13 +739,17 @@ void CClientSound::Process3D(const CVector& vecPlayerPosition, const CVector& ve
     {
         // Update our position and velocity if we're attached
         CClientEntity* pAttachedToEntity = GetAttachedTo();
+
         if (pAttachedToEntity)
         {
             GetPosition(m_vecPosition);
             DoAttaching();
+
             CVector vecVelocity;
+
             if (CStaticFunctionDefinitions::GetElementVelocity(*pAttachedToEntity, vecVelocity))
                 SetVelocity(vecVelocity);
+
             // Update our spatial data position
             UpdateSpatialData();
         }
@@ -798,6 +811,16 @@ void CClientSound::Process3D(const CVector& vecPlayerPosition, const CVector& ve
         }
         else if (eventInfo.type == SOUND_EVENT_STREAM_RESULT)
         {
+            if (eventInfo.bBool)
+            {
+                m_bStreamFailureWarned = false;
+            }
+            else if (!m_bStreamFailureWarned)
+            {
+                m_bStreamFailureWarned = true;
+                g_pClientGame->GetScriptDebugging()->LogWarning(m_LuaDebugInfo, SString("Unable to stream sound '%s'", *m_strPath));
+            }
+
             // Call onClientSoundStream Lua event
             CLuaArguments Arguments;
             Arguments.PushBoolean(eventInfo.bBool);

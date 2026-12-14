@@ -435,14 +435,17 @@ bool CElement::AddEvent(CLuaMain* pLuaMain, const char* szName, const CLuaFuncti
 
 bool CElement::CallEvent(const char* szName, const CLuaArguments& Arguments, CPlayer* pCaller)
 {
-    if (!g_pGame->GetDebugHookManager()->OnPreEvent(szName, Arguments, this, pCaller))
-        return false;
+    CDebugHookManager* debugHookManager = g_pGame->GetDebugHookManager();
+    if (debugHookManager->HasPreEventHooks())
+    {
+        if (!debugHookManager->OnPreEvent(szName, Arguments, this, pCaller))
+            return false;
+    }
 
-    CEvents*      pEvents = g_pGame->GetEvents();
-    CEventContext eventContext;
+    CEvents* pEvents = g_pGame->GetEvents();
 
     // Make sure our event-manager knows we're about to call an event
-    pEvents->PreEventPulse(&eventContext);
+    pEvents->PreEventPulse();
 
     // Call the event on our parents/us first
     CallParentEvent(szName, Arguments, this, pCaller);
@@ -451,12 +454,13 @@ bool CElement::CallEvent(const char* szName, const CLuaArguments& Arguments, CPl
     CallEventNoParent(szName, Arguments, this, pCaller);
 
     // Tell the event manager that we're done calling the event
-    pEvents->PostEventPulse(&eventContext);
+    pEvents->PostEventPulse();
 
-    g_pGame->GetDebugHookManager()->OnPostEvent(szName, Arguments, this, pCaller);
+    if (debugHookManager->HasPostEventHooks())
+        debugHookManager->OnPostEvent(szName, Arguments, this, pCaller);
 
     // Return whether our event was cancelled or not
-    return !eventContext.IsCancelled();
+    return (!pEvents->WasEventCancelled());
 }
 
 bool CElement::DeleteEvent(CLuaMain* pLuaMain, const char* szName, const CLuaFunctionRef& iLuaFunction)
@@ -812,6 +816,8 @@ CXMLNode* CElement::OutputToXML(CXMLNode* pNodeParent)
     // Output the custom data values to it as arguments
     m_CustomData.OutputToXML(pNode);
 
+    WriteSpecialData(pNode);
+
     // Go through each child element and call this function on it
     CChildListType ::const_iterator iter = m_Children.begin();
     for (; iter != m_Children.end(); iter++)
@@ -820,6 +826,26 @@ CXMLNode* CElement::OutputToXML(CXMLNode* pNodeParent)
     }
 
     return pNode;
+}
+
+void CElement::WriteSpecialData(CXMLNode* pNode)
+{
+    CXMLAttributes& attributes = pNode->GetAttributes();
+
+    if (!m_strName.empty())
+        attributes.Create("id")->SetValue(m_strName.c_str());
+
+    if (!m_pAttachedTo)
+        return;
+
+    const std::string& strAttachToName = m_pAttachedTo->GetName();
+    if (strAttachToName.empty())
+        return;
+
+    attributes.Create("attachTo")->SetValue(strAttachToName.c_str());
+    attributes.Create("attachX")->SetValue(m_vecAttachedPosition.fX);
+    attributes.Create("attachY")->SetValue(m_vecAttachedPosition.fY);
+    attributes.Create("attachZ")->SetValue(m_vecAttachedPosition.fZ);
 }
 
 void CElement::CleanUpForVM(CLuaMain* pLuaMain, bool bRecursive)

@@ -22,6 +22,7 @@
 #include "luadefs/CLuaACLDefs.h"
 #include "luadefs/CLuaBanDefs.h"
 #include "luadefs/CLuaBlipDefs.h"
+#include "luadefs/CLuaBodyClothesDefs.h"
 #include "luadefs/CLuaBuildingDefs.h"
 #include "luadefs/CLuaColShapeDefs.h"
 #include "luadefs/CLuaDatabaseDefs.h"
@@ -67,14 +68,6 @@ CLuaManager::CLuaManager(CObjectManager* pObjectManager, CPlayerManager* pPlayer
     LoadCFunctions();
     lua_registerPreCallHook(CLuaDefs::CanUseFunction);
     lua_registerUndumpHook(CLuaMain::OnUndump);
-
-#ifdef MTA_DEBUG
-    // Check rounding in case json is updated
-    json_object* obj = json_object_new_double(5.1);
-    SString      strResult = json_object_to_json_string_ext(obj, JSON_C_TO_STRING_PLAIN);
-    assert(strResult == "5.1");
-    json_object_put(obj);
-#endif
 }
 
 CLuaManager::~CLuaManager()
@@ -222,6 +215,7 @@ void CLuaManager::LoadCFunctions()
     CLuaAccountDefs::LoadFunctions();
     CLuaBanDefs::LoadFunctions();
     CLuaBlipDefs::LoadFunctions();
+    CLuaBodyClothesDefs::LoadFunctions();
     CLuaBuildingDefs::LoadFunctions();
     CLuaCameraDefs::LoadFunctions();
     CLuaColShapeDefs::LoadFunctions();

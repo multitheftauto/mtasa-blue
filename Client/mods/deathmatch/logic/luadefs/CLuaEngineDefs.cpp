@@ -22,11 +22,7 @@
 //! By passing `nil`/no value the original values are restored
 void EngineStreamingSetModelCacheLimits(std::optional<size_t> numVehicles, std::optional<size_t> numPeds)
 {
-    size_t        vehicleValue = numVehicles.value_or(0);
-    size_t        pedValue = numPeds.value_or(0);
-    const size_t* pVehicles = numVehicles.has_value() ? &vehicleValue : nullptr;
-    const size_t* pPeds = numPeds.has_value() ? &pedValue : nullptr;
-    g_pClientGame->GetModelCacheManager()->SetCustomLimits(pVehicles, pPeds);
+    g_pClientGame->GetModelCacheManager()->SetCustomLimits(numVehicles, numPeds);
 }
 
 void EngineStreamingFreeUpMemory(std::uint32_t bytes)
@@ -472,15 +468,8 @@ int CLuaEngineDefs::EngineLoadTXD(lua_State* luaVM)
 
                 if (bIsRawData || CResourceManager::ParseResourcePathInput(input, pResource, &filePath))
                 {
-                    // TXD must have parent to ensure cleanup before global reset
+                    // Grab the resource root entity
                     CClientEntity* pRoot = pResource->GetResourceTXDRoot();
-                    if (!pRoot)
-                    {
-                        argStream.SetCustomError(bIsRawData ? SString("raw data", 8) : SString(input), "Resource TXD root not available");
-                        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
-                        lua_pushboolean(luaVM, false);
-                        return 1;
-                    }
 
                     // Create a TXD element
                     CClientTXD* pTXD = new CClientTXD(m_pManager, INVALID_ELEMENT_ID);
@@ -497,14 +486,9 @@ int CLuaEngineDefs::EngineLoadTXD(lua_State* luaVM)
                     }
                     else
                     {
-                        // Get specific error from CClientTXD if available
-                        SString strError = pTXD->GetLastError();
-                        if (strError.empty())
-                            strError = "Error loading TXD";
-
                         // Delete it again
                         delete pTXD;
-                        argStream.SetCustomError(bIsRawData ? SStringX("raw data") : input, strError);
+                        argStream.SetCustomError(bIsRawData ? SStringX("raw data") : input, "Error loading TXD");
                     }
                 }
                 else
@@ -671,20 +655,11 @@ int CLuaEngineDefs::EngineImportTXD(lua_State* luaVM)
                 lua_pushboolean(luaVM, true);
                 return 1;
             }
-            else
-            {
-                // Get specific error from CClientTXD if available
-                SString strError = pTXD->GetLastError();
-                if (strError.empty())
-                    strError = "Failed to import TXD";
-                argStream.SetCustomError(strModelName, strError);
-            }
         }
         else
             m_pScriptDebugging->LogBadPointer(luaVM, "number", 2);
     }
-
-    if (argStream.HasErrors())
+    else
         m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
 
     // Failed
@@ -698,12 +673,7 @@ bool CLuaEngineDefs::EngineAddClothingTXD(CClientTXD* pTXD, std::string strModel
         throw std::invalid_argument(SString("Invalid file name specified (%*s)", (int)strModelName.length(), strModelName.data()));
 
     if (!pTXD->AddClothingTexture(strModelName))
-    {
-        SString strError = pTXD->GetLastError();
-        if (strError.empty())
-            strError = SString("Failed to add clothing texture (%*s)", (int)strModelName.length(), strModelName.data());
-        throw std::invalid_argument(strError);
-    }
+        throw std::invalid_argument(SString("Texture already added (%*s)", (int)strModelName.length(), strModelName.data()));
 
     return true;
 }
@@ -803,7 +773,7 @@ bool CLuaEngineDefs::EngineImageLinkDFF(CClientIMG* pIMG, std::variant<size_t, s
 
     size_t      fileID = ResolveIMGFileID(pIMG, file);
     std::string buffer;
-    if (!pIMG->GetFile(fileID, buffer))
+    if (!pIMG->GetFile(ResolveIMGFileID(pIMG, file), buffer))
         throw std::invalid_argument("Failed to read file. Probably EOF reached, make sure the archieve isn't corrupted.");
 
     if (!g_pCore->GetNetwork()->CheckFile("dff", "", buffer.data(), buffer.size()))
@@ -814,32 +784,18 @@ bool CLuaEngineDefs::EngineImageLinkDFF(CClientIMG* pIMG, std::variant<size_t, s
 
 bool CLuaEngineDefs::EngineImageLinkTXD(CClientIMG* pIMG, std::variant<size_t, std::string_view> file, uint uiTxdID)
 {
+    if (uiTxdID >= 5000)
+        throw std::invalid_argument(SString("Expected txdid in range 0 - 4999, got %d", uiTxdID));
+
     size_t      fileID = ResolveIMGFileID(pIMG, file);
     std::string buffer;
-    if (!pIMG->GetFile(fileID, buffer))
+    if (!pIMG->GetFile(ResolveIMGFileID(pIMG, file), buffer))
         throw std::invalid_argument("Failed to read file. Probably EOF reached, make sure the archieve isn't corrupted.");
 
     if (!g_pCore->GetNetwork()->CheckFile("txd", "", buffer.data(), buffer.size()))
         throw std::invalid_argument("Failed to link file. Make sure the archieve isn't corrupted.");
 
-    // Standard TXD slots [0, SA_TXD_POOL_CAPACITY) have dedicated streaming
-    // entries (model IDs 20000-24999) and can use deferred IMG streaming
-    if (uiTxdID < static_cast<uint>(CTxdPool::SA_TXD_POOL_CAPACITY))
-        return pIMG->LinkModel(20000 + uiTxdID, fileID);
-
-    // Slots [SA_TXD_POOL_CAPACITY, MAX_STREAMING_TXD_SLOT) have streaming IDs
-    // that overlap with non-TXD resources (COL/IPL/DAT/IFP). engineRequestTXD
-    // never allocates from this range.
-    if (uiTxdID < static_cast<uint>(CTxdPool::MAX_STREAMING_TXD_SLOT))
-        throw std::invalid_argument(SString("Invalid TXD slot ID %u (reserved range)", uiTxdID));
-
-    // Overflow TXD slots (>= MAX_STREAMING_TXD_SLOT, from engineRequestTXD
-    // fallback) have no streaming entry, so we parse and load the TXD data
-    // directly into the pool slot.
-    if (!g_pGame->GetRenderWare()->LoadTxdSlotFromBuffer(uiTxdID, buffer))
-        throw std::invalid_argument(SString("Failed to load TXD data into slot %u", uiTxdID));
-
-    return true;
+    return pIMG->LinkModel(20000 + uiTxdID, fileID);
 }
 
 bool CLuaEngineDefs::EngineRestoreDFFImage(uint uiModelID)
@@ -855,10 +811,8 @@ bool CLuaEngineDefs::EngineRestoreDFFImage(uint uiModelID)
 
 bool CLuaEngineDefs::EngineRestoreTXDImage(uint uiModelID)
 {
-    // Only standard TXD slots [0, SA_TXD_POOL_CAPACITY) can have streaming
-    // IMG links to restore. Higher slots don't have TXD streaming entries.
-    if (uiModelID >= static_cast<uint>(CTxdPool::SA_TXD_POOL_CAPACITY))
-        return false;
+    if (uiModelID >= 5000)
+        throw std::invalid_argument("Expected TXD ID in range [0-4999] at argument 1");
 
     if (CClientIMGManager::IsLinkableModel(uiModelID))
         return m_pImgManager->RestoreModel(20000 + uiModelID);
@@ -961,83 +915,53 @@ int CLuaEngineDefs::EngineRequestModel(lua_State* luaVM)
         {
             if (!argStream.HasErrors())
             {
-                auto modelManager = m_pManager->GetModelManager();
-
-                int iModelID = modelManager->GetFirstFreeModelID();
+                int iModelID = m_pManager->GetModelManager()->GetFirstFreeModelID();
                 if (iModelID != INVALID_MODEL_ID)
                 {
-                    int iParentID = -1;
+                    std::shared_ptr<CClientModel> pModel = m_pManager->GetModelManager()->Request(m_pManager, iModelID, eModelType);
+                    m_pManager->GetModelManager()->Add(pModel);
+
+                    ushort usParentID = -1;
 
                     if (argStream.NextIsNumber())
-                        argStream.ReadNumber(iParentID);
+                        argStream.ReadNumber(usParentID);
                     else
                     {
-                        constexpr int defaultPedParentId = 7;
-                        constexpr int defaultTimedObjectParentId = 4715;
-                        constexpr int defaultClumpParentId = 3425;
-                        constexpr int defaultObjectParentId = 1337;
-                        constexpr int defaultDamageableObjectParentId = 994;
-
                         switch (eModelType)
                         {
                             case eClientModelType::PED:
-                                iParentID = defaultPedParentId;
+                                usParentID = 7;  // male01
                                 break;
                             case eClientModelType::TIMED_OBJECT:
-                                iParentID = defaultTimedObjectParentId;
+                                usParentID = 4715;  // LTSLAsky1_LAn2
                                 break;
                             case eClientModelType::CLUMP:
-                                iParentID = defaultClumpParentId;
+                                usParentID = 3425;  // nt_windmill (windmill)
                                 break;
                             case eClientModelType::OBJECT:
-                                iParentID = defaultObjectParentId;
+                                usParentID = 1337;  // BinNt07_LA (trash can)
                                 break;
                             case eClientModelType::OBJECT_DAMAGEABLE:
-                                iParentID = defaultDamageableObjectParentId;
+                                usParentID = 994;  // lhouse_barrier2
                                 break;
                             case eClientModelType::VEHICLE:
-                                iParentID = static_cast<int>(VehicleType::VT_LANDSTAL);
+                                usParentID = static_cast<ushort>(VehicleType::VT_LANDSTAL);
                                 break;
                             default:
                                 break;
                         }
                     }
 
-                    if (iParentID < 0 || iParentID >= MAX_MODEL_DFF_ID)
+                    if (pModel->Allocate(usParentID))
                     {
-                        argStream.SetCustomError("Expected valid original model ID at argument 2");
-                        modelManager->ReleaseModelID(iModelID);
-                    }
-                    else
-                    {
-                        std::shared_ptr<CClientModel> pModel = modelManager->Request(m_pManager, iModelID, eModelType);
-                        if (!pModel)
-                        {
-                            modelManager->ReleaseModelID(iModelID);
-                            argStream.SetCustomError("Failed to create model");
-                        }
-                        else
-                        {
-                            pModel->SetParentResource(pResource);
+                        pModel->SetParentResource(pResource);
 
-                            if (!modelManager->TryAdd(pModel))
-                            {
-                                modelManager->ReleaseModelID(iModelID);
-                                argStream.SetCustomError("Model ID already in use");
-                            }
-                            else
-                            {
-                                if (pModel->Allocate(static_cast<ushort>(iParentID)))
-                                {
-                                    lua_pushinteger(luaVM, iModelID);
-                                    return 1;
-                                }
-
-                                modelManager->Remove(pModel);
-                                argStream.SetCustomError("Allocation failed");
-                            }
-                        }
+                        lua_pushinteger(luaVM, iModelID);
+                        return 1;
                     }
+
+                    m_pManager->GetModelManager()->Remove(pModel);
+                    argStream.SetCustomError("Expected valid original model ID at argument 2");
                 }
             }
         }
@@ -1059,6 +983,20 @@ int CLuaEngineDefs::EngineFreeModel(lua_State* luaVM)
 
     if (!argStream.HasErrors())
     {
+        if (iModelID < 0)
+        {
+            lua_pushboolean(luaVM, false);
+            return 1;
+        }
+
+        // destroyElement() only defers the actual native entity deletion to the next pulse
+        // (see CElementDeleter). If a script destroys an entity using this model and calls
+        // engineFreeModel in the same tick, the entity's native CEntity is still alive and
+        // can still be found by other entities' collision processing the moment this model's
+        // collision data is freed below, crashing the game. Flush pending deletions first so
+        // any such entity is fully gone from the game world before the model is freed.
+        g_pClientGame->GetElementDeleter()->DoDeleteAll();
+
         auto                          modelManager = m_pManager->GetModelManager();
         std::shared_ptr<CClientModel> pModel = modelManager->FindModelByID(iModelID);
         if (pModel && modelManager->Remove(pModel))
@@ -1154,20 +1092,15 @@ int CLuaEngineDefs::EngineGetModelLODDistance(lua_State* luaVM)
 
     if (!argStream.HasErrors())
     {
-        uint32_t modelId = CModelNames::ResolveModelID(strModelId);
-        // Ensure we have a good model (GitHub #446)
-        if (modelId < g_pGame->GetBaseIDforTXD())
+        uint32_t    modelId = CModelNames::ResolveModelID(strModelId);
+        CModelInfo* modelInfo = g_pGame->GetModelInfo(modelId);
+        if (modelInfo)
         {
-            CModelInfo* pModelInfo = g_pGame->GetModelInfo(modelId);
-            if (pModelInfo)
-            {
-                lua_pushnumber(luaVM, pModelInfo->GetLODDistance());
-                return 1;
-            }
+            lua_pushnumber(luaVM, modelInfo->GetLODDistance());
+            return 1;
         }
-        else
-            argStream.SetCustomError(
-                SString("Expected a valid model name or ID in range [0-%u] at argument 1, got \"%s\"", g_pGame->GetBaseIDforTXD(), *strModelId));
+
+        argStream.SetCustomError(SString("Expected a valid model name or ID at argument 1, got \"%s\"", *strModelId));
     }
     if (argStream.HasErrors())
         m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
@@ -1181,30 +1114,30 @@ int CLuaEngineDefs::EngineSetModelLODDistance(lua_State* luaVM)
 {
     // bool engineSetModelLODDistance ( int/string modelID, float distance [, bool extendedLod = false ])
     SString          strModelId;
-    float            fDistance;
+    float            distance;
     bool             extendedLod;
     CScriptArgReader argStream(luaVM);
     argStream.ReadString(strModelId);
-    argStream.ReadNumber(fDistance);
+    argStream.ReadNumber(distance);
     argStream.ReadBool(extendedLod, false);
 
     if (!argStream.HasErrors())
     {
-        uint32_t modelId = CModelNames::ResolveModelID(strModelId);
-        // Ensure we have a good model (GitHub #446)
-        if (modelId < g_pGame->GetBaseIDforTXD())
+        uint32_t    modelId = CModelNames::ResolveModelID(strModelId);
+        CModelInfo* modelInfo = g_pGame->GetModelInfo(modelId);
+        if (modelInfo)
         {
-            CModelInfo* pModelInfo = g_pGame->GetModelInfo(modelId);
-            if (pModelInfo && fDistance > 0.0f)
+            if (distance > 0.0f)
             {
-                pModelInfo->SetLODDistance(fDistance, extendedLod);
+                modelInfo->SetLODDistance(distance, extendedLod);
                 lua_pushboolean(luaVM, true);
                 return 1;
             }
         }
         else
-            argStream.SetCustomError(
-                SString("Expected a valid model name or ID in range [0-%u] at argument 1, got \"%s\"", g_pGame->GetBaseIDforTXD() - 1, *strModelId));
+        {
+            argStream.SetCustomError(SString("Expected a valid model name or ID at argument 1, got \"%s\"", *strModelId));
+        }
     }
     if (argStream.HasErrors())
         m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
@@ -1423,12 +1356,9 @@ int CLuaEngineDefs::EngineRemoveShaderFromWorldTexture(lua_State* luaVM)
 
 uint CLuaEngineDefs::EngineGetModelTXDID(uint uiModelID)
 {
-    const int32_t baseTxdId = g_pGame->GetBaseIDforTXD();
-    if (baseTxdId <= 0 || uiModelID >= static_cast<uint>(baseTxdId))
-        throw std::invalid_argument("Expected a valid model ID at argument 1");
-
     CModelInfo* pModelInfo = g_pGame->GetModelInfo(uiModelID);
-    if (!pModelInfo)
+
+    if (uiModelID >= g_pGame->GetBaseIDforTXD() || !pModelInfo)
         throw std::invalid_argument("Expected a valid model ID at argument 1");
 
     return pModelInfo->GetTextureDictionaryID();
@@ -1436,26 +1366,13 @@ uint CLuaEngineDefs::EngineGetModelTXDID(uint uiModelID)
 
 bool CLuaEngineDefs::EngineSetModelTXDID(uint uiModelID, unsigned short usTxdId)
 {
-    const int32_t baseTxdId = g_pGame->GetBaseIDforTXD();
-    if (baseTxdId <= 0 || uiModelID >= static_cast<uint>(baseTxdId))
-        throw std::invalid_argument("Expected a valid model ID at argument 1");
-
     CModelInfo* pModelInfo = g_pGame->GetModelInfo(uiModelID);
-    if (!pModelInfo)
+
+    if (uiModelID >= g_pGame->GetBaseIDforTXD() || !pModelInfo)
         throw std::invalid_argument("Expected a valid model ID at argument 1");
 
-    // TXD pool indices range from 0 to (MAX_MODEL_TXD_ID - MAX_MODEL_DFF_ID - 1),
-    // covering both standard SA slots and overflow slots.
-    const unsigned short usMaxTxdSlots = static_cast<unsigned short>(MAX_MODEL_TXD_ID - MAX_MODEL_DFF_ID);
-    if (usTxdId >= usMaxTxdSlots)
-        throw std::invalid_argument("Expected a valid TXD ID at argument 2");
-
-    // Clean up TXD isolation before changing TXD slot
-    if (pModelInfo->GetParentID() != 0)
-    {
-        if (CRenderWare* pRenderWare = g_pGame->GetRenderWare())
-            pRenderWare->CleanupIsolatedTxdForModel(static_cast<unsigned short>(uiModelID));
-    }
+    if (g_pGame->GetPools()->GetTxdPool().IsFreeTextureDictonarySlot(usTxdId))
+        throw std::invalid_argument("Expected an allocated TXD ID at argument 2");
 
     pModelInfo->SetTextureDictionaryID(usTxdId);
     return true;
@@ -1463,20 +1380,10 @@ bool CLuaEngineDefs::EngineSetModelTXDID(uint uiModelID, unsigned short usTxdId)
 
 bool CLuaEngineDefs::EngineResetModelTXDID(uint uiModelID)
 {
-    const int32_t baseTxdId = g_pGame->GetBaseIDforTXD();
-    if (baseTxdId <= 0 || uiModelID >= static_cast<uint>(baseTxdId))
-        throw std::invalid_argument("Expected a valid model ID at argument 1");
-
     CModelInfo* pModelInfo = g_pGame->GetModelInfo(uiModelID);
-    if (!pModelInfo)
-        throw std::invalid_argument("Expected a valid model ID at argument 1");
 
-    // Clean up TXD isolation before resetting TXD slot
-    if (pModelInfo->GetParentID() != 0)
-    {
-        if (CRenderWare* pRenderWare = g_pGame->GetRenderWare())
-            pRenderWare->CleanupIsolatedTxdForModel(static_cast<unsigned short>(uiModelID));
-    }
+    if (uiModelID >= g_pGame->GetBaseIDforTXD() || !pModelInfo)
+        throw std::invalid_argument("Expected a valid model ID at argument 1");
 
     pModelInfo->ResetTextureDictionaryID();
     return true;
@@ -2297,12 +2204,12 @@ int CLuaEngineDefs::EngineSetObjectGroupPhysicalProperty(lua_State* luaVM)
         }
         case ObjectGroupPhysicalProperties::Modifiable::SPECIALCOLRESPONSE:
         {
-            ObjectGroupPhysicalProperties::CollisionResponse eColRepsonse;
-            argStream.ReadEnumString(eColRepsonse);
+            ObjectGroupPhysicalProperties::CollisionResponse eColResponse;
+            argStream.ReadEnumString(eColResponse);
             if (argStream.HasErrors())
                 break;
 
-            pGroup->SetCollisionSpecialResponseCase(eColRepsonse);
+            pGroup->SetCollisionSpecialResponseCase(eColResponse);
             lua_pushboolean(luaVM, true);
             return 1;
         }
@@ -2464,11 +2371,11 @@ int CLuaEngineDefs::EngineGetObjectGroupPhysicalProperty(lua_State* luaVM)
         }
         case ObjectGroupPhysicalProperties::Modifiable::SPECIALCOLRESPONSE:
         {
-            ObjectGroupPhysicalProperties::CollisionResponse eColRepsonse = pGroup->GetCollisionSpecialResponseCase();
-            if (!EnumValueValid(eColRepsonse))
+            ObjectGroupPhysicalProperties::CollisionResponse eColResponse = pGroup->GetCollisionSpecialResponseCase();
+            if (!EnumValueValid(eColResponse))
                 break;
 
-            lua_pushstring(luaVM, EnumToString(eColRepsonse));
+            lua_pushstring(luaVM, EnumToString(eColResponse));
             return 1;
         }
         case ObjectGroupPhysicalProperties::Modifiable::FXTYPE:
@@ -2603,7 +2510,7 @@ bool CLuaEngineDefs::EngineRestreamWorld()
     return true;
 }
 
-std::variant<bool, uint> CLuaEngineDefs::EngineRequestTXD(lua_State* const luaVM, std::string strTxdName)
+uint CLuaEngineDefs::EngineRequestTXD(lua_State* const luaVM, std::string strTxdName)
 {
     if (strTxdName.size() > 24)
         throw std::invalid_argument("TXD name length shoudn't be more than 24 characters");
@@ -2612,32 +2519,26 @@ std::variant<bool, uint> CLuaEngineDefs::EngineRequestTXD(lua_State* const luaVM
     if (iModelID == INVALID_MODEL_ID)
         return false;
 
-    auto                          modelManager = m_pManager->GetModelManager();
-    std::shared_ptr<CClientModel> pModel = modelManager->Request(m_pManager, iModelID, eClientModelType::TXD);
+    std::shared_ptr<CClientModel> pModel = m_pManager->GetModelManager()->Request(m_pManager, iModelID, eClientModelType::TXD);
 
-    if (!pModel)
-        return false;
-
+    pModel->AllocateTXD(strTxdName);
     pModel->SetParentResource(m_pLuaManager->GetVirtualMachine(luaVM)->GetResource());
+    m_pManager->GetModelManager()->Add(pModel);
 
-    if (!modelManager->TryAdd(pModel))
-        return false;
-
-    if (!pModel->AllocateTXD(strTxdName))
-    {
-        modelManager->Remove(pModel);
-        return false;
-    }
-
-    return static_cast<uint>(iModelID - MAX_MODEL_DFF_ID);
+    return iModelID - MAX_MODEL_DFF_ID;
 }
 
 bool CLuaEngineDefs::EngineFreeTXD(uint txdID)
 {
-    auto                          modelManager = m_pManager->GetModelManager();
-    std::shared_ptr<CClientModel> pModel = modelManager->FindModelByID(MAX_MODEL_DFF_ID + txdID);
+    const std::uint32_t uiBaseIdForCol = g_pGame->GetBaseIDforCOL();
 
-    // Use the manager removal path so RestoreTXD runs and the TXD slot is actually freed.
+    // Validate before adding the internal TXD offset so oversized script values cannot wrap to a negative model ID.
+    if (uiBaseIdForCol <= MAX_MODEL_DFF_ID || txdID >= uiBaseIdForCol - MAX_MODEL_DFF_ID)
+        return false;
+
+    const int                     iModelID = MAX_MODEL_DFF_ID + static_cast<int>(txdID);
+    auto                          modelManager = m_pManager->GetModelManager();
+    std::shared_ptr<CClientModel> pModel = modelManager->FindModelByID(iModelID);
     return pModel && modelManager->Remove(pModel);
 }
 
@@ -2672,6 +2573,13 @@ bool CLuaEngineDefs::EngineSetPoolCapacity(lua_State* luaVM, ePools pool, size_t
         return false;
     }
 
+    const std::size_t maxSize = g_pGame->GetPools()->GetPoolMaxCapacity(pool);
+    if (newSize > maxSize)
+    {
+        m_pScriptDebugging->LogWarning(luaVM, SString("Cannot set the pool capacity to more than the maximum capacity (%d).", maxSize));
+        return false;
+    }
+
     switch (pool)
     {
         case ePools::BUILDING_POOL:
@@ -2695,7 +2603,7 @@ bool CLuaEngineDefs::EngineStreamingRequestModel(lua_State* const luaVM, std::ui
 
     CModelInfo* pModelInfo = g_pGame->GetModelInfo(modelId);
 
-    if (modelId >= g_pGame->GetBaseIDforCOL() || !pModelInfo)
+    if (modelId >= g_pGame->GetBaseIDforTXD() || !pModelInfo)
         throw std::invalid_argument("Expected a valid model ID at argument 1");
 
     // Get the resource we belong to
@@ -2711,7 +2619,7 @@ bool CLuaEngineDefs::EngineStreamingReleaseModel(lua_State* const luaVM, std::ui
 
     CModelInfo* pModelInfo = g_pGame->GetModelInfo(modelId);
 
-    if (modelId >= g_pGame->GetBaseIDforCOL() || !pModelInfo)
+    if (modelId >= g_pGame->GetBaseIDforTXD() || !pModelInfo)
         throw std::invalid_argument("Expected a valid model ID at argument 1");
 
     // Get the resource we belong to
@@ -2726,11 +2634,7 @@ eModelLoadState CLuaEngineDefs::EngineStreamingGetModelLoadState(std::uint16_t m
     if (modelId >= g_pGame->GetCountOfAllFileIDs())
         throw std::invalid_argument("Expected a valid model ID at argument 1");
 
-    auto* pStreamingInfo = g_pGame->GetStreaming()->GetStreamingInfo(modelId);
-    if (!pStreamingInfo)
-        return eModelLoadState::LOADSTATE_NOT_LOADED;
-
-    return pStreamingInfo->loadState;
+    return g_pGame->GetStreaming()->GetStreamingInfo(modelId)->loadState;
 }
 
 void CLuaEngineDefs::EnginePreloadWorldArea(CVector position, std::optional<PreloadAreaOption> option)
