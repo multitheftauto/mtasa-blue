@@ -1067,7 +1067,7 @@ int CLuaWorldDefs::RemoveWorldModel(lua_State* luaVM)
 
     unsigned short usModel = 0;
     float          fRadius = 0.0f;
-    char           cInterior = -1;
+    signed char    cInterior = -1;
     CVector        vecPosition;
     argStream.ReadNumber(usModel);
     argStream.ReadNumber(fRadius);
@@ -1094,7 +1094,7 @@ int CLuaWorldDefs::RestoreWorldModel(lua_State* luaVM)
 
     unsigned short usModel = 0;
     float          fRadius = 0.0f;
-    char           cInterior = -1;
+    signed char    cInterior = -1;
     CVector        vecPosition;
     argStream.ReadNumber(usModel);
     argStream.ReadNumber(fRadius);
