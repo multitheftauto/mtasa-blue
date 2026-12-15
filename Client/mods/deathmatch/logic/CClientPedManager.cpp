@@ -81,6 +81,12 @@ void CClientPedManager::ReapplyScriptRotations()
         m_StreamedIn[i]->ReapplyScriptRotationIfNeeded();
 }
 
+void CClientPedManager::ApplyDeferredKills()
+{
+    for (uint i = 0; i < m_StreamedIn.size(); i++)
+        m_StreamedIn[i]->ApplyDeferredKill();
+}
+
 void CClientPedManager::RemoveFromList(CClientPed* pPed)
 {
     if (m_bRemoveFromList)
