@@ -562,18 +562,8 @@ void CModelInfoSA::SetIdeFlags(unsigned int uiFlags)
     tIdeFlags ideFlags;
     ideFlags.uiFlags = uiFlags;
 
-    // Default value is 0xC0 (bIsColLoaded + bIsBackfaceCulled)
-    // But bIsColLoaded should not be changed
-    m_pInterface->usFlags &= 0x80;  // Reset all flags except bIsColLoaded
-    m_pInterface->bIsBackfaceCulled = true;
-
     // setBaseModelInfoFlags
-    if (ideFlags.bDrawLast)
-    {
-        m_pInterface->bAlphaTransparency = true;
-        m_pInterface->bAdditiveRender = true;
-    }
-
+    m_pInterface->bAlphaTransparency = ideFlags.bDrawLast;
     m_pInterface->bAdditiveRender = ideFlags.bAdditive;
     m_pInterface->bDontWriteZBuffer = ideFlags.bNoZBufferWrite;
     m_pInterface->bDontCastShadowsOn = ideFlags.bDontReceiveShadows;
@@ -607,6 +597,8 @@ void CModelInfoSA::SetIdeFlags(unsigned int uiFlags)
                 m_pInterface->eSpecialModelType = eModelSpecialType::GLASS_2;
             else if (ideFlags.bIsGlassType1)
                 m_pInterface->eSpecialModelType = eModelSpecialType::GLASS_1;
+            else
+                m_pInterface->eSpecialModelType = eModelSpecialType::NONE;
             break;
         }
         case eModelInfoType::CLUMP:
