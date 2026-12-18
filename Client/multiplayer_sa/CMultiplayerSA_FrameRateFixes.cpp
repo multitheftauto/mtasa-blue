@@ -14,6 +14,7 @@
 
 static bool         bWouldBeNewFrame = false;
 static unsigned int nLastFrameTime = 0;
+static float        fNewFrameTimeStep = 0.0f;
 
 constexpr float kOriginalTimeStep = 50.0f / 30.0f;
 
@@ -218,6 +219,16 @@ static void __declspec(naked) HOOK_CTimer__Update()
     __asm
     {
         add esp, 0x4
+
+        movzx eax, bWouldBeNewFrame
+        test eax, eax
+        jz accumulate
+        mov fNewFrameTimeStep, 0
+
+    accumulate:
+        fld fNewFrameTimeStep
+        fadd ds:[0xB7CB5C]          // CTimer::ms_fTimeStep
+        fstp fNewFrameTimeStep
 
         mov bWouldBeNewFrame, 0
         mov eax, nLastFrameTime
@@ -712,6 +723,43 @@ static void __declspec(naked) HOOK_CTaskSimpleSwim__ProcessEffectsBubbleFix()
         jmp RETURN_CTaskSimpleSwim__ProcessEffectsBubbleFix
     skip:
         jmp RETURN_CTaskSimpleSwim__ProcessEffectsBubbleFix_SKIP
+    }
+    // clang-format on
+}
+
+// Fixes drowning damage depending on FPS.
+#define HOOKPOS_CPlayerPed__HandlePlayerBreath  0x60A92F
+#define HOOKSIZE_CPlayerPed__HandlePlayerBreath 0x6
+static const unsigned int     RETURN_CPlayerPed__HandlePlayerBreath = 0x60A935;
+static const unsigned int     RETURN_CPlayerPed__HandlePlayerBreath_SKIP = 0x60A981;
+static void __declspec(naked) HOOK_CPlayerPed__HandlePlayerBreath()
+{
+    MTA_VERIFY_HOOK_LOCAL_SIZE;
+
+    // clang-format off
+    __asm
+    {
+        fstp st(0)
+
+        movzx eax, bWouldBeNewFrame
+        test eax, eax
+        jz skip
+
+        fld fNewFrameTimeStep
+        fcom ds:[0x858B3C]          // 3.0f
+        fnstsw ax
+        test ah, 0x1
+        jnz below_max
+        fstp st(0)
+        fld ds:[0x858B3C]           // 3.0f
+
+    below_max:
+        fmul dword ptr [esp+0xC]    // fRate
+        fmul ds:[0x858B3C]          // 3.0f
+
+        jmp RETURN_CPlayerPed__HandlePlayerBreath
+    skip:
+        jmp RETURN_CPlayerPed__HandlePlayerBreath_SKIP
     }
     // clang-format on
 }
@@ -1387,6 +1435,7 @@ void CMultiplayerSA::InitHooks_FrameRateFixes()
     EZHookInstall(CVehicle__AddExhaustParticles);
     EZHookInstall(CTaskSimpleSwim__ProcessEffects);
     EZHookInstall(CTaskSimpleSwim__ProcessEffectsBubbleFix);
+    EZHookInstall(CPlayerPed__HandlePlayerBreath);
     EZHookInstall(CTaskSimpleSwim__ProcessSwimmingResistance);
     EZHookInstall(CTaskSimpleSwim__ProcessSwimmingResistance_DiveSpeed);
     EZHookInstall(CTaskSimpleSwim__ProcessSwimmingResistance_Buoyancy);
