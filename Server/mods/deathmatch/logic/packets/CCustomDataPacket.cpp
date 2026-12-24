@@ -34,12 +34,11 @@ bool CCustomDataPacket::Read(NetBitStreamInterface& bitStream)
         if (bitStream.Read(m_szName, nameLength))
         {
             m_szName[nameLength] = 0;
-            if (m_Value.ReadFromBitStream(bitStream))
-                return true;
+            // Packet padding can look like a nil value, so removals need an explicit flag.
+            if (!bitStream.ReadBit(m_isDelete))
+                return false;
 
-            // Clients leave out the value when requesting deletion, so the existing custom-data packet can also serve as RemoveElementData.
-            m_isDelete = true;
-            return true;
+            return m_isDelete || m_Value.ReadFromBitStream(bitStream);
         }
     }
 
