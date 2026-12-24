@@ -765,6 +765,9 @@ ushort CRenderWareSA::GetTXDIDForModelID(ushort usModelID)
     if (usModelID >= pGame->GetBaseIDforTXD() && usModelID < pGame->GetBaseIDforCOL())
     {
         // Get global TXD ID instead
+        if (!pGame->GetModelInfo(usModelID))
+            return 0;
+
         return usModelID - pGame->GetBaseIDforTXD();
     }
     else
@@ -824,7 +827,7 @@ void CRenderWareSA::GetModelTextureNames(std::vector<SString>& outNameList, usho
     }
 
     if (bLoadedModel)
-        ((void(__cdecl*)(unsigned short))FUNC_RemoveModel)(usModelId);
+        pGame->GetStreaming()->RemoveModel(usModelId);
 }
 
 ////////////////////////////////////////////////////////////////
@@ -893,7 +896,7 @@ bool CRenderWareSA::GetModelTextures(std::vector<std::tuple<std::string, CPixels
     }
 
     if (bLoadedModel)
-        ((void(__cdecl*)(unsigned short))FUNC_RemoveModel)(usModelId);
+        pGame->GetStreaming()->RemoveModel(usModelId);
 
     return true;
 }
