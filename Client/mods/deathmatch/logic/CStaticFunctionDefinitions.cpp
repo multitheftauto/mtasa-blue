@@ -1065,7 +1065,7 @@ bool CStaticFunctionDefinitions::SetElementData(CClientEntity& Entity, CStringNa
             unsigned short usNameLength = static_cast<unsigned short>(name->length());
             pBitStream->WriteCompressed(usNameLength);
             pBitStream->Write(name.ToCString(), usNameLength);
-            pBitStream->WriteBit(false);  // Set, even when the value is nil
+            pBitStream->WriteBit(false);  // Removal flag (setElementData uses false, removeElementData uses true)
             Variable.WriteToBitStream(*pBitStream);
 
             // Send the packet and deallocate
@@ -1101,7 +1101,7 @@ bool CStaticFunctionDefinitions::RemoveElementData(CClientEntity& Entity, CStrin
         std::uint16_t nameLength = static_cast<std::uint16_t>(name->length());
         bitStream->WriteCompressed(nameLength);
         bitStream->Write(name.ToCString(), nameLength);
-        bitStream->WriteBit(true);  // Remove
+        bitStream->WriteBit(true);  // Removal flag (setElementData uses false, removeElementData uses true)
 
         g_pNet->SendPacket(PACKET_ID_CUSTOM_DATA, bitStream, PACKET_PRIORITY_HIGH, PACKET_RELIABILITY_RELIABLE_ORDERED);
         g_pNet->DeallocateNetBitStream(bitStream);
