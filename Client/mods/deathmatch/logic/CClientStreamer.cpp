@@ -186,6 +186,30 @@ void                CClientStreamer::DoPulse(CVector& vecPosition)
         }
     }
 
+    // Drop the elements that left the activated sectors
+    if (std::exchange(m_bHasInactiveElements, false))
+    {
+        m_ActiveElements.remove_if(
+            [this](CClientStreamElement* pElement)
+            {
+                if (pElement->GetStreamSector()->IsActivated())
+                    return false;
+
+                if (pElement->IsStreamedIn())
+                {
+                    m_ToStreamOut.push_back(pElement);
+                }
+                else if (g_pClientGame->GetManager()->GetModelRequestManager()->HasRequested(pElement))
+                {
+                    m_bHasInactiveElements = true;
+                    return false;
+                }
+
+                m_ActiveElementSet.erase(pElement);
+                return true;
+            });
+    }
+
     // Update distances every frame
     SetExpDistances(&m_ActiveElements);
     m_ActiveElements.sort(CompareExpDistance);
@@ -422,6 +446,9 @@ void CClientStreamer::Restream(bool bMovedFar)
         CClientStreamElement* pElement = *iter;
         float                 fElementDistanceExp = pElement->GetExpDistance();
 
+        if (m_bHasInactiveElements && !pElement->GetStreamSector()->IsActivated())
+            continue;
+
         // Is this element streamed in?
         if (pElement->IsStreamedIn())
         {
@@ -612,7 +639,6 @@ void CClientStreamer::Restream(bool bMovedFar)
 
 void CClientStreamer::OnEnterSector(CClientStreamSector* pSector)
 {
-    CClientStreamElement* pElement = NULL;
     if (m_pSector)
     {
         // Grab the unwanted sectors
@@ -628,21 +654,8 @@ void CClientStreamer::OnEnterSector(CClientStreamSector* pSector)
             // Make sure we dont unload our new sector
             if (pTempSector != pSector)
             {
-                if (pTempSector->IsActivated())
-                {
-                    list<CClientStreamElement*>::iterator iter = pTempSector->Begin();
-                    for (; iter != pTempSector->End(); iter++)
-                    {
-                        pElement = *iter;
-                        if (pElement->IsStreamedIn())
-                        {
-                            // Add it to our streaming out list
-                            m_ToStreamOut.push_back(pElement);
-                        }
-                    }
-                    pTempSector->RemoveElements(&m_ActiveElements, &m_ActiveElementSet);
-                    pTempSector->SetActivated(false);
-                }
+                pTempSector->SetActivated(false);
+                m_bHasInactiveElements = true;
             }
         }
 
@@ -703,10 +716,7 @@ void CClientStreamer::OnElementEnterSector(CClientStreamElement* pElement, CClie
             {
                 // We left an activated sector, so we are no longer an active element
                 if (pPreviousSector && pPreviousSector->IsActivated())
-                {
-                    m_ActiveElements.remove(pElement);
-                    m_ActiveElementSet.erase(pElement);
-                }
+                    m_bHasInactiveElements = true;
 
                 // If we're in a deactivated sector and streamed in, stream us out
                 if (pElement->IsStreamedIn())
