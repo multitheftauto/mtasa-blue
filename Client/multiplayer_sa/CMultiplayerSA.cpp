@@ -260,7 +260,8 @@ DWORD RETURN_CObject_ProcessBreak = 0x5A0F14;
 #define HOOKPOS_CObject_ProcessDamage 0x5A0E0D
 DWORD RETURN_CObject_ProcessDamage = 0x5A0E13;
 DWORD RETURN_CObject_ProcessDamage_Cancel = 0x5A1241;
-#define HOOKPOS_CObject_ProcessCollision 0x548DC7
+#define HOOKPOS_CObject_ProcessCollision 0x548DC2
+DWORD CALL_CObject_ObjectDamage = 0x5A0D90;
 DWORD RETURN_CObject_ProcessCollision = 0x548DD1;
 DWORD JMP_DynamicObject_Cond_Zero = 0x548E98;
 #define HOOKPOS_CGlass_WindowRespondsToCollision 0x71BC40
@@ -743,7 +744,7 @@ void CMultiplayerSA::InitHooks()
     // Hooks for object break events
     HookInstall(HOOKPOS_CObject_ProcessDamage, (DWORD)HOOK_CObject_ProcessDamage, 6);
     HookInstall(HOOKPOS_CObject_ProcessBreak, (DWORD)HOOK_CObject_ProcessBreak, 5);
-    HookInstall(HOOKPOS_CObject_ProcessCollision, (DWORD)HOOK_CObject_ProcessCollision, 10);
+    HookInstall(HOOKPOS_CObject_ProcessCollision, (DWORD)HOOK_CObject_ProcessCollision, 15);
     HookInstall(HOOKPOS_CGlass_WindowRespondsToCollision, (DWORD)HOOK_CGlass_WindowRespondsToCollision, 8);
     HookInstall(HOOKPOS_CGlass__BreakGlassPhysically, (DWORD)HOOK_CGlass__BreakGlassPhysically, 5);
 
@@ -7525,6 +7526,15 @@ static void __declspec(naked) HOOK_CObject_ProcessBreak()
 static void __declspec(naked) HOOK_CObject_ProcessCollision()
 {
     MTA_VERIFY_HOOK_LOCAL_SIZE;
+
+    bObjectDamaged = true;
+
+    // clang-format off
+    __asm
+    {
+        call    CALL_CObject_ObjectDamage
+    }
+    // clang-format on
 
     if (bObjectDamaged)
     {
