@@ -25,7 +25,7 @@ CBuildingRemovalManager::~CBuildingRemovalManager()
     }
 }
 
-void CBuildingRemovalManager::CreateBuildingRemoval(unsigned short usModel, float fRadius, const CVector& vecPos, char cInterior)
+void CBuildingRemovalManager::CreateBuildingRemoval(unsigned short usModel, float fRadius, const CVector& vecPos, signed char cInterior)
 {
     // Check if this removal has already been covered
     std::pair<std::multimap<unsigned short, CBuildingRemoval*>::iterator, std::multimap<unsigned short, CBuildingRemoval*>::iterator> iterators =
@@ -64,7 +64,7 @@ void CBuildingRemovalManager::ClearBuildingRemovals()
     m_BuildingRemovals.clear();
 }
 
-void CBuildingRemovalManager::RestoreWorldModel(unsigned short usModel, float fRadius, const CVector& vecPos, char cInterior)
+void CBuildingRemovalManager::RestoreWorldModel(unsigned short usModel, float fRadius, const CVector& vecPos, signed char cInterior)
 {
     CBuildingRemoval*                                                                                                                 pFind = NULL;
     std::pair<std::multimap<unsigned short, CBuildingRemoval*>::iterator, std::multimap<unsigned short, CBuildingRemoval*>::iterator> iterators =

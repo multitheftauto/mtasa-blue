@@ -11157,7 +11157,7 @@ bool CStaticFunctionDefinitions::ResetFogDistance()
     return true;
 }
 
-bool CStaticFunctionDefinitions::RemoveWorldModel(unsigned short usModel, float fRadius, const CVector& vecPosition, char cInterior)
+bool CStaticFunctionDefinitions::RemoveWorldModel(unsigned short usModel, float fRadius, const CVector& vecPosition, signed char cInterior)
 {
     g_pGame->GetBuildingRemovalManager()->CreateBuildingRemoval(usModel, fRadius, vecPosition, cInterior);
 
@@ -11167,13 +11167,13 @@ bool CStaticFunctionDefinitions::RemoveWorldModel(unsigned short usModel, float 
     BitStream.pBitStream->Write(vecPosition.fX);
     BitStream.pBitStream->Write(vecPosition.fY);
     BitStream.pBitStream->Write(vecPosition.fZ);
-    BitStream.pBitStream->Write(cInterior);  // Only used by clients with bitstream version >= 0x039
+    BitStream.pBitStream->Write(static_cast<char>(cInterior));  // Only used by clients with bitstream version >= 0x039
     m_pPlayerManager->BroadcastOnlyJoined(CLuaPacket(REMOVE_WORLD_MODEL, *BitStream.pBitStream));
 
     return true;
 }
 
-bool CStaticFunctionDefinitions::RestoreWorldModel(unsigned short usModel, float fRadius, const CVector& vecPosition, char cInterior)
+bool CStaticFunctionDefinitions::RestoreWorldModel(unsigned short usModel, float fRadius, const CVector& vecPosition, signed char cInterior)
 {
     g_pGame->GetBuildingRemovalManager()->RestoreWorldModel(usModel, fRadius, vecPosition, cInterior);
 
@@ -11183,7 +11183,7 @@ bool CStaticFunctionDefinitions::RestoreWorldModel(unsigned short usModel, float
     BitStream.pBitStream->Write(vecPosition.fX);
     BitStream.pBitStream->Write(vecPosition.fY);
     BitStream.pBitStream->Write(vecPosition.fZ);
-    BitStream.pBitStream->Write(cInterior);  // Only used by clients with bitstream version >= 0x039
+    BitStream.pBitStream->Write(static_cast<char>(cInterior));  // Only used by clients with bitstream version >= 0x039
 
     m_pPlayerManager->BroadcastOnlyJoined(CLuaPacket(RESTORE_WORLD_MODEL, *BitStream.pBitStream));
 
