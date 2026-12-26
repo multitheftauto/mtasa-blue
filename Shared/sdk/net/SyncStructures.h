@@ -417,9 +417,10 @@ struct SRotationDegreesSync : public ISyncStructure
         }
         else
         {
-            unsigned short usRx = static_cast<unsigned short>(data.vecRotation.fX * (65536 / 360.f));
-            unsigned short usRy = static_cast<unsigned short>(data.vecRotation.fY * (65536 / 360.f));
-            unsigned short usRz = static_cast<unsigned short>(data.vecRotation.fZ * (65536 / 360.f));
+            // Go through int: converting a negative float straight to an unsigned type is undefined (ARM yields 0 instead of wrapping)
+            unsigned short usRx = static_cast<unsigned short>(static_cast<int>(data.vecRotation.fX * (65536 / 360.f)));
+            unsigned short usRy = static_cast<unsigned short>(static_cast<int>(data.vecRotation.fY * (65536 / 360.f)));
+            unsigned short usRz = static_cast<unsigned short>(static_cast<int>(data.vecRotation.fZ * (65536 / 360.f)));
             bitStream.Write(usRx);
             bitStream.Write(usRy);
             bitStream.Write(usRz);
@@ -473,9 +474,10 @@ struct SRotationRadiansSync : public ISyncStructure
         }
         else
         {
-            unsigned short usRx = static_cast<unsigned short>(data.vecRotation.fX * (65536 / 6.283185307f));
-            unsigned short usRy = static_cast<unsigned short>(data.vecRotation.fY * (65536 / 6.283185307f));
-            unsigned short usRz = static_cast<unsigned short>(data.vecRotation.fZ * (65536 / 6.283185307f));
+            // Go through int: converting a negative float straight to an unsigned type is undefined (ARM yields 0 instead of wrapping)
+            unsigned short usRx = static_cast<unsigned short>(static_cast<int>(data.vecRotation.fX * (65536 / 6.283185307f)));
+            unsigned short usRy = static_cast<unsigned short>(static_cast<int>(data.vecRotation.fY * (65536 / 6.283185307f)));
+            unsigned short usRz = static_cast<unsigned short>(static_cast<int>(data.vecRotation.fZ * (65536 / 6.283185307f)));
             bitStream.Write(usRx);
             bitStream.Write(usRy);
             bitStream.Write(usRz);
