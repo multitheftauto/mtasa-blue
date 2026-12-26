@@ -64,9 +64,17 @@
 #endif
 }
 
+// Number of live CAllocationFailureTolerance instances on this thread. This file is compiled once per module,
+// like the new handler below, so the count only covers allocations made by this module's operator new.
+static thread_local unsigned int g_allocationFailureToleranceDepth = 0;
+
 #if defined(_WIN32)
 int HandleMemoryAllocationFailure(size_t allocationSize)
 {
+    // Returning 0 makes operator new throw std::bad_alloc (new (std::nothrow) returns nullptr)
+    if (g_allocationFailureToleranceDepth > 0)
+        return 0;
+
     OutOfMemory(allocationSize);
     __fastfail(CUSTOM_EXCEPTION_CODE_OOM);
     return 0;
@@ -74,6 +82,10 @@ int HandleMemoryAllocationFailure(size_t allocationSize)
 #else
 void HandleMemoryAllocationFailure()
 {
+    // A new handler gives up by throwing std::bad_alloc (new (std::nothrow) returns nullptr)
+    if (g_allocationFailureToleranceDepth > 0)
+        throw std::bad_alloc();
+
     OutOfMemory(0);
     std::set_new_handler(nullptr);
     std::exit(CUSTOM_EXCEPTION_CODE_OOM);
@@ -82,6 +94,16 @@ void HandleMemoryAllocationFailure()
 
 namespace SharedUtil
 {
+    CAllocationFailureTolerance::CAllocationFailureTolerance() noexcept
+    {
+        ++g_allocationFailureToleranceDepth;
+    }
+
+    CAllocationFailureTolerance::~CAllocationFailureTolerance() noexcept
+    {
+        --g_allocationFailureToleranceDepth;
+    }
+
     bool TryGetProcessMemoryStats(ProcessMemoryStats& out)
     {
         out = {};
