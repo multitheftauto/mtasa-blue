@@ -286,15 +286,20 @@ RpClump* CRenderWareSA::ReadDFF(const SString& strFilename, const SString& buffe
         return NULL;
     }
 
+    CBaseModelInfoSAInterface* modelInfoInterface = nullptr;
+    CColModelSAInterface*      oldColModel = nullptr;
+    unsigned short             oldFlags = 0;
+
     if (bLoadEmbeddedCollisions)
     {
-        // Vehicles have their collision loaded through the CollisionModel plugin, so we need to remove the current collision to prevent a memory leak.
-        // This needs to be done here before reading the stream data, because plugins are read in RpClumpStreamRead.
         CModelInfo* modelInfo = pGame->GetModelInfo(usModelID);
         if (modelInfo)
+            modelInfoInterface = modelInfo->GetInterface();
+
+        if (modelInfoInterface)
         {
-            if (auto* modelInfoInterface = modelInfo->GetInterface())
-                ((void(__thiscall*)(CBaseModelInfoSAInterface*))0x4C4C40)(modelInfoInterface);  // CBaseModelInfo::DeleteCollisionModel
+            oldColModel = modelInfoInterface->pColModel;
+            oldFlags = modelInfoInterface->usFlags;
         }
 
         // rockstar's collision hack
@@ -316,6 +321,29 @@ RpClump* CRenderWareSA::ReadDFF(const SString& strFilename, const SString& buffe
 
         // Call CVehicleModelInfo::StopUsingCommonVehicleTexDicationary
         ((void(__cdecl*)())0x4C75C0)();
+
+        if (modelInfoInterface && modelInfoInterface->pColModel != oldColModel)
+        {
+            auto CBaseModelInfo_DeleteCollisionModel = (void(__thiscall*)(CBaseModelInfoSAInterface*))0x4C4C40;
+
+            CColModelSAInterface* newColModel = modelInfoInterface->pColModel;
+            const unsigned short  newFlags = modelInfoInterface->usFlags;
+
+            if (pClump)
+            {
+                modelInfoInterface->pColModel = oldColModel;
+                modelInfoInterface->usFlags = oldFlags;
+                CBaseModelInfo_DeleteCollisionModel(modelInfoInterface);
+                modelInfoInterface->pColModel = newColModel;
+                modelInfoInterface->usFlags = newFlags;
+            }
+            else
+            {
+                CBaseModelInfo_DeleteCollisionModel(modelInfoInterface);
+                modelInfoInterface->pColModel = oldColModel;
+                modelInfoInterface->usFlags = oldFlags;
+            }
+        }
     }
 
     // close the stream
