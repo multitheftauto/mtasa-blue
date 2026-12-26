@@ -40,7 +40,7 @@ CConsole::~CConsole()
 bool CConsole::HandleInput(const char* szCommand, CClient* pClient, CClient* pEchoClient)
 {
     // Copy it
-    COPY_CSTR_TO_TEMP_BUFFER(szCommandBuffer, szCommand, 256);
+    COPY_CSTR_TO_TEMP_BUFFER(szCommandBuffer, szCommand, MAX_COMMAND_LENGTH * 4 + 1);
     stripControlCodes(szCommandBuffer);
 
     // Split it into two parts: Key and argument
