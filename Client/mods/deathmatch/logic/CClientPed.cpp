@@ -1896,7 +1896,7 @@ bool CClientPed::IsDying()
             }
         }
     }
-    return false;
+    return m_deferredKillWeapon.has_value();
 }
 
 bool CClientPed::IsDead()
@@ -1941,6 +1941,8 @@ void CClientPed::BeHit(CClientPed* pClientPedAttacker, ePedPieceTypes hitBodyPar
 
 void CClientPed::Kill(eWeaponType weaponType, unsigned char ucBodypart, bool bStealth, bool bSetDirectlyDead, AssocGroupId animGroup, AnimationId animID)
 {
+    ApplyDeferredKill();
+
     // Don't change task if already dead or dying. bSetDirectlyDead restores the dead state onto a ped
     // the streamer just recreated; that ped holds no tasks yet, while IsDead() still reports the cached
     // m_bDead left over from the original death and would veto giving it the dead task.
@@ -2025,6 +2027,26 @@ void CClientPed::Kill(eWeaponType weaponType, unsigned char ucBodypart, bool bSt
     }
 
     m_bDead = true;
+}
+
+void CClientPed::DeferKill(eWeaponType weaponType, AssocGroupId animGroup, AnimationId animID)
+{
+    m_deferredKillWeapon = weaponType;
+    m_deathAnimGroup = animGroup;
+    m_deathAnimID = animID;
+    LockHealth(0.0f);
+    LockArmor(0.0f);
+    m_pPlayerPed->SetPedState(PedState::PED_DIE);
+}
+
+void CClientPed::ApplyDeferredKill()
+{
+    if (!m_deferredKillWeapon)
+        return;
+
+    eWeaponType weaponType = *m_deferredKillWeapon;
+    m_deferredKillWeapon.reset();
+    Kill(weaponType, 0, false, false, m_deathAnimGroup, m_deathAnimID);
 }
 
 void CClientPed::StealthKill(CClientPed* pPed)
@@ -4330,6 +4352,8 @@ void CClientPed::StreamOut()
         // us very soon.
         m_pRequester->Cancel(this, true);
     }
+
+    ApplyDeferredKill();
 }
 
 void CClientPed::StreamOutWeaponForABit(eWeaponSlot eSlot)

@@ -43,6 +43,7 @@ public:
     void RestreamWeapon(unsigned short usModel);
 
     void ReapplyScriptRotations();
+    void ApplyDeferredKills();
 
 protected:
     CClientPedManager(class CClientManager* pManager);

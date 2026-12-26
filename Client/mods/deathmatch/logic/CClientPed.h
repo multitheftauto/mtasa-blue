@@ -296,6 +296,8 @@ public:
     void SetIsDead(bool bDead) noexcept { m_bDead = bDead; };
     void Kill(eWeaponType weaponType, unsigned char ucBodypart, bool bStealth = false, bool bSetDirectlyDead = false, AssocGroupId animGroup = 0,
               AnimationId animID = 15);
+    void DeferKill(eWeaponType weaponType, AssocGroupId animGroup, AnimationId animID);
+    void ApplyDeferredKill();
     // Holds the death animation on its last frame so a recreated ped is posed at once.
     void FreezeDeathAnimationOnLastFrame();
     void StealthKill(CClientPed* pPed);
@@ -736,6 +738,7 @@ public:
     bool                                     m_bDoingGangDriveby;
     bool                                     m_bProcessingWeaponFireEvent;
     bool                                     m_bDeferredGangDrivebyAbort;
+    std::optional<eWeaponType>               m_deferredKillWeapon;
     std::unique_ptr<CAnimBlock>              m_pAnimationBlock;
     bool                                     m_bRequestedAnimation;
     SAnimationCache                          m_AnimationCache;
