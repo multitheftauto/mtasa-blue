@@ -1065,6 +1065,7 @@ bool CStaticFunctionDefinitions::SetElementData(CClientEntity& Entity, CStringNa
             unsigned short usNameLength = static_cast<unsigned short>(name->length());
             pBitStream->WriteCompressed(usNameLength);
             pBitStream->Write(name.ToCString(), usNameLength);
+            pBitStream->WriteBit(false);  // Removal flag (setElementData uses false, removeElementData uses true)
             Variable.WriteToBitStream(*pBitStream);
 
             // Send the packet and deallocate
@@ -1082,8 +1083,31 @@ bool CStaticFunctionDefinitions::SetElementData(CClientEntity& Entity, CStringNa
 
 bool CStaticFunctionDefinitions::RemoveElementData(CClientEntity& Entity, CStringName name)
 {
-    // TODO
-    return false;
+    assert(name);
+    assert(name->length() <= MAX_CUSTOMDATA_NAME_LENGTH);
+
+    if (Entity.IsLocalEntity())
+        return Entity.DeleteCustomData(name);
+
+    bool  isSynced = false;
+    auto* currentVariable = Entity.GetCustomData(name, false, &isSynced);
+    if (!currentVariable)
+        return false;
+
+    if (isSynced)
+    {
+        auto bitStream = g_pNet->AllocateNetBitStream();
+        bitStream->Write(Entity.GetID());
+        std::uint16_t nameLength = static_cast<std::uint16_t>(name->length());
+        bitStream->WriteCompressed(nameLength);
+        bitStream->Write(name.ToCString(), nameLength);
+        bitStream->WriteBit(true);  // Removal flag (setElementData uses false, removeElementData uses true)
+
+        g_pNet->SendPacket(PACKET_ID_CUSTOM_DATA, bitStream, PACKET_PRIORITY_HIGH, PACKET_RELIABILITY_RELIABLE_ORDERED);
+        g_pNet->DeallocateNetBitStream(bitStream);
+    }
+
+    return Entity.DeleteCustomData(name);
 }
 
 bool CStaticFunctionDefinitions::SetElementMatrix(CClientEntity& Entity, const CMatrix& matrix)
