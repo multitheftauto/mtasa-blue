@@ -150,6 +150,7 @@ void CEvents::PostEventPulse()
 void CEvents::CancelEvent(bool bCancelled)
 {
     m_bEventCancelled = bCancelled;
+    m_bWasEventCancelled = bCancelled;
 }
 
 bool CEvents::WasEventCancelled()
