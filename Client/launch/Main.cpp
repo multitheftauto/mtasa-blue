@@ -285,7 +285,7 @@ namespace mta::launcher
     // Path validation
     [[nodiscard]] bool ValidatePathSafety(std::string_view path) noexcept
     {
-        WString path_w = FromUTF8(SString{path.data(), path.size()});
+        WString path_w = FromUTF8(SStringX(path.data(), path.size()));
         if (path_w.empty())
             return false;
 
