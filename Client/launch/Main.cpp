@@ -15,7 +15,9 @@
 #include <array>        // std::array for safe command buffer
 #include <bit>          // std::bit_cast for safe function pointer conversion
 #include <expected>     // std::expected/std::unexpected for error handling
+#include <filesystem>   // std::filesystem::path for safe path composition
 #include <format>       // std::format for string formatting
+#include <optional>     // std::optional for conditional RAII cleanup
 #include <ranges>       // std::ranges::copy/copy_n for safe copying
 #include <span>         // std::span for memory view with bounds checking
 #include <string_view>  // std::string_view for string parameters and constants
@@ -167,48 +169,51 @@ namespace mta::launcher
     }
 
     // Library loading with optimized string conversion
-    [[nodiscard]] std::expected<HMODULE, DllLoadError> LoadLibrarySafe(const SString& dll_path, std::string_view dll_name, const SString& mta_path)
+    [[nodiscard]] std::expected<HMODULE, DllLoadError> LoadLibrarySafe(const SString& dll_path, std::string_view dll_name, const SString& mta_path, DWORD& out_error)
     {
+        out_error = ERROR_SUCCESS;
+
         WString dll_path_w = FromUTF8(dll_path);
         if (dll_path_w.empty()) [[unlikely]]
+        {
+            out_error = ERROR_INVALID_NAME;
             return std::unexpected(DllLoadError::InvalidPath);
+        }
 
         if (HMODULE module = LoadLibraryW(dll_path_w.c_str()))
             return module;
 
+        DWORD primary_error = GetLastError();
+        if (primary_error == ERROR_FILE_NOT_FOUND || primary_error == ERROR_PATH_NOT_FOUND)
+        {
+            out_error = primary_error;
+        }
+
         DllDirectoryGuard dll_guard;
         WString           mta_path_w = FromUTF8(mta_path);
-        std::wstring      dll_name_w;
-        try
-        {
-            dll_name_w.resize_and_overwrite(dll_name.size() * 2,
-                                            [&dll_name](wchar_t* buf, std::size_t n) -> std::size_t
-                                            {
-                                                SString temp{dll_name.data(), dll_name.size()};
-                                                WString wide = FromUTF8(temp);
-                                                if (wide.empty())
-                                                    return 0;
-                                                std::size_t len = std::min(n, wide.length());
-                                                std::ranges::copy_n(wide.c_str(), len, buf);
-                                                return len;
-                                            });
-        }
-        catch (...)
-        {
-            SString temp{dll_name.data(), dll_name.size()};
-            WString wide = FromUTF8(temp);
-            dll_name_w.assign(wide.begin(), wide.end());
-        }
+        WString           dll_name_w = FromUTF8(SString{dll_name.data(), dll_name.size()});
 
         if (mta_path_w.empty() || dll_name_w.empty()) [[unlikely]]
+        {
+            out_error = out_error != ERROR_SUCCESS ? out_error : ERROR_INVALID_NAME;
             return std::unexpected(DllLoadError::InvalidPath);
+        }
 
         if (!dll_guard.SetDirectory(mta_path_w.c_str()))
+        {
+            out_error = out_error != ERROR_SUCCESS ? out_error : GetLastError();
             return std::unexpected(DllLoadError::LoadFailed);
+        }
 
-        std::wstring full_path_w = std::wstring(mta_path_w.c_str()) + L"\\" + dll_name_w;
-        if (HMODULE module = LoadLibraryW(full_path_w.c_str()))
+        std::filesystem::path full_path = std::filesystem::path(mta_path_w.c_str()) / dll_name_w.c_str();
+        if (HMODULE module = LoadLibraryW(full_path.c_str()))
             return module;
+
+        DWORD fallback_error = GetLastError();
+        out_error = (fallback_error == ERROR_FILE_NOT_FOUND || fallback_error == ERROR_PATH_NOT_FOUND) ? fallback_error : (primary_error != ERROR_SUCCESS ? primary_error : fallback_error);
+
+        if (out_error == ERROR_FILE_NOT_FOUND || out_error == ERROR_PATH_NOT_FOUND)
+            return std::unexpected(DllLoadError::FileNotFound);
 
         return std::unexpected(DllLoadError::LoadFailed);
     }
@@ -249,7 +254,10 @@ namespace mta::launcher
         std::array<char, MAX_CMD> safe_cmd{};
         if (cmd)
         {
-            auto src_view = std::string_view{cmd, std::min(std::strlen(cmd), MAX_CMD - 1)};
+            std::size_t cmd_len = std::strlen(cmd);
+            if (cmd_len >= MAX_CMD)
+                AddReportLog(5738, std::format("Launcher Main: Command line truncated from {} to {} bytes", cmd_len, MAX_CMD - 1));
+            auto src_view = std::string_view{cmd, std::min(cmd_len, MAX_CMD - 1)};
             std::ranges::copy(src_view, safe_cmd.begin());
         }
 
@@ -275,9 +283,15 @@ namespace mta::launcher
     }
 
     // Path validation
-    [[nodiscard]] constexpr bool ValidatePathSafety(std::string_view path) noexcept
+    [[nodiscard]] bool ValidatePathSafety(std::string_view path) noexcept
     {
-        return path.find("..") == std::string_view::npos && path.find("//") == std::string_view::npos;
+        WString path_w = FromUTF8(SString{path.data(), path.size()});
+        if (path_w.empty())
+            return false;
+
+        std::array<wchar_t, MAX_PATH * 2> resolved{};
+        DWORD len = GetFullPathNameW(path_w.c_str(), static_cast<DWORD>(resolved.size()), resolved.data(), nullptr);
+        return len > 0 && len < resolved.size();
     }
 
     // Path discovery with validation
@@ -320,12 +334,15 @@ int WINAPI WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance, _
 
     // COM initialization
     auto com_result = InitializeCOM();
+    std::optional<decltype(make_scope_exit([]() noexcept { CoUninitialize(); }))> com_cleanup;
     if (!com_result) [[unlikely]]
     {
         AddReportLog(5737, std::format("Launcher Main: COM initialization failed (hr=0x{:08X})", static_cast<DWORD>(com_result.error())));
     }
-
-    auto com_cleanup = make_scope_exit([]() noexcept { CoUninitialize(); });
+    else
+    {
+        com_cleanup.emplace(make_scope_exit([]() noexcept { CoUninitialize(); }));
+    }
 
     // Set taskbar grouping
     [[maybe_unused]] HRESULT hr = SetCurrentProcessExplicitAppUserModelID(L"Multi Theft Auto " MTA_STR(MTASA_VERSION_MAJOR) L"." MTA_STR(MTASA_VERSION_MINOR));
@@ -345,12 +362,12 @@ int WINAPI WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance, _
     AddReportLog(5725, SString("Launcher Main: Launch: '%s', MTA: '%s'", launch_path.c_str(), mta_path.c_str()));
 
     // DLL loading
-    auto module_result = LoadLibrarySafe(dll_path, LOADER_DLL, mta_path);
+    DWORD load_error = ERROR_SUCCESS;
+    auto  module_result = LoadLibrarySafe(dll_path, LOADER_DLL, mta_path, load_error);
 
     if (!module_result) [[unlikely]]
     {
-        DWORD   error = GetLastError();
-        SString msg = std::format("Launcher Main: Failed to load: '{}'\n\n{}", dll_path.data(), GetSystemErrorMessage(error).data());
+        SString msg = std::format("Launcher Main: Failed to load: '{}'\n\n{}", dll_path.data(), GetSystemErrorMessage(load_error).data());
         AddReportLog(5711, msg);
 
         // Pattern matching
