@@ -234,7 +234,10 @@ int CLuaUtilDefs::Split(lua_State* luaVM)
         delete[] strText;
     }
     else
+    {
         m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
+        lua_pushboolean(luaVM, false);
+    }
 
     return 1;
 }
