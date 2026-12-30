@@ -404,5 +404,5 @@ int CLuaBitDefs::bitReplace(lua_State* luaVM)
         m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
 
     lua_pushboolean(luaVM, false);
-    return false;
+    return 1;
 }
