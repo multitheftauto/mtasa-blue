@@ -377,7 +377,7 @@ int CLuaMatrixDefs::SetRotation(lua_State* luaVM)
 
     if (!argStream.HasErrors())
     {
-        ConvertRadiansToDegreesNoWrap(vecRotation);
+        ConvertDegreesToRadians(vecRotation);
         pMatrix->SetRotation(vecRotation);
 
         lua_pushboolean(luaVM, true);
