@@ -23,6 +23,7 @@
 #include "CGame.h"
 #include "Utils.h"
 #include "lua/CLuaFunctionParseHelpers.h"
+#include "SyncKinematicsValidation.h"
 
 CUnoccupiedVehicleSync::CUnoccupiedVehicleSync(CPlayerManager* pPlayerManager, CVehicleManager* pVehicleManager)
 {
@@ -288,6 +289,10 @@ void CUnoccupiedVehicleSync::Packet_UnoccupiedVehicleSync(CUnoccupiedVehicleSync
                     CPed* pOccupant = pVehicle->GetOccupant(0);
                     if (!pOccupant || !IS_PLAYER(pOccupant) || pOccupant->GetVehicleAction() == CPed::VEHICLEACTION_EXITING)
                     {
+                        const CVector vecPositionForValidation = vehicle.data.bSyncPosition ? vehicle.data.vecPosition : pVehicle->GetPosition();
+                        if (!ValidateSyncerKinematicsUpdate(pVehicle, pPlayer, vecPositionForValidation))
+                            continue;
+
                         // Apply the data to the vehicle
                         if (vehicle.data.bSyncPosition)
                         {

@@ -10,6 +10,7 @@
 #include "Utils.h"
 #include "CVehicleManager.h"
 #include "CWeaponNames.h"
+#include "SyncKinematicsSettings.h"
 
 CSimVehiclePuresyncPacket::CSimVehiclePuresyncPacket(ElementID PlayerID, ushort usPlayerLatency, uchar ucPlayerSyncTimeContext, bool bPlayerHasOccupiedVehicle,
                                                      ushort usVehicleGotModel, uchar ucPlayerGotOccupiedVehicleSeat, uchar ucPlayerGotWeaponType,
@@ -133,8 +134,12 @@ bool CSimVehiclePuresyncPacket::Read(NetBitStreamInterface& BitStream)
             if (!BitStream.ReadBit(bHasTrailer))
                 return false;
 
+            unsigned int uiTrailerChainLength = 0;
             while (bHasTrailer)
             {
+                if (uiTrailerChainLength++ > MAX_VEHICLE_TRAILER_CHAIN)
+                    return false;
+
                 STrailerInfo info;
                 BitStream.Read(info.m_TrailerID);
 

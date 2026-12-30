@@ -11,6 +11,7 @@
 
 #include "StdInc.h"
 #include "CObjectSync.h"
+#include "SyncKinematicsValidation.h"
 
 #ifdef WITH_OBJECT_SYNC
 
@@ -213,6 +214,12 @@ void CObjectSync::Packet_ObjectSync(CObjectSyncPacket& Packet)
                 // Is the player syncing this object?
                 if ((pObject->GetSyncer() == pPlayer) && pObject->CanUpdateSync(pData->ucSyncTimeContext))
                 {
+                    if (pData->ucFlags & 0x1)
+                    {
+                        if (!ValidateSyncerKinematicsUpdate(pObject, pPlayer, pData->vecPosition))
+                            continue;
+                    }
+
                     // Apply the data to the object
                     if (pData->ucFlags & 0x1)
                     {

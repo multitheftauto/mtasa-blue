@@ -243,6 +243,9 @@ public:
     bool CanBeDestroyedByScript() { return m_canBeDestroyedByScript; }
     void SetCanBeDestroyedByScript(bool canBeDestroyedByScript) { m_canBeDestroyedByScript = canBeDestroyedByScript; }
 
+    bool IsServerAuthorizedKinematicsSync() const { return m_bServerAuthorizedKinematicsSync; }
+    void SetServerAuthorizedKinematicsSync(bool bAuthorized) { m_bServerAuthorizedKinematicsSync = bAuthorized; }
+
 protected:
     CElement*    GetRootElement();
     virtual bool ReadSpecialData(const int iLine) = 0;
@@ -294,6 +297,7 @@ protected:
     bool                   m_bCallPropagationEnabled;
     bool                   m_canBeDestroyedByScript = true;  // If true, destroyElement function will
                                                              // have no effect on this element
+    bool m_bServerAuthorizedKinematicsSync = false;
     // Optimization for getElementsByType starting at root
 public:
     static void StartupEntitiesFromRoot();
