@@ -212,7 +212,7 @@ namespace mta::launcher
         DWORD fallback_error = GetLastError();
         out_error = (fallback_error == ERROR_FILE_NOT_FOUND || fallback_error == ERROR_PATH_NOT_FOUND) ? fallback_error : (primary_error != ERROR_SUCCESS ? primary_error : fallback_error);
 
-        if (out_error == ERROR_FILE_NOT_FOUND || out_error == ERROR_PATH_NOT_FOUND)
+        if (!FileExists(dll_path))
             return std::unexpected(DllLoadError::FileNotFound);
 
         return std::unexpected(DllLoadError::LoadFailed);
