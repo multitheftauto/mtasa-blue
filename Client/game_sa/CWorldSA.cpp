@@ -755,31 +755,23 @@ bool CWorldSA::GetOcclusionsEnabled()
 
 namespace
 {
-    // The three angles arrive as rotZ, rotY, rotX: the seventh argument is handed to CMatrix::SetRotateZOnly
-    // (0x59B0E0) and the ninth to SetRotateXOnly (0x59B060), the same order the occl IPL sections use.
     using COcclusion_AddOne_t = void(__cdecl*)(float fCentreX, float fCentreY, float fCentreZ, float fSizeX, float fSizeY, float fSizeZ, float fRotZ,
                                                float fRotY, float fRotX, int iFlag, char cInterior);
 
-    // Stored as int16 in quarter units; the extents are truncated to whole units first
     constexpr float OCCLUDER_MAX_COORD = 8000.0f;
     constexpr float OCCLUDER_MIN_SIZE = 1.0f;
 
-    // The centre is stored as int16 in quarter units, so a decode can sit one step below the value
-    // that was asked for
-    constexpr float OCCLUDER_QUARTER_UNIT = 0.26f;
+    constexpr float OCCLUDER_POSITION_TOLERANCE = 0.26f;
 
-    // Byte angles of 360/256 degrees
     constexpr float OCCLUDER_ANGLE_STEP = 360.0f / 256.0f;
 
-    // COcclusion::AddOne normalises the angles with two unbounded loops, so an out of range angle
-    // never returns. It then truncates to the byte angle grid after two float constants that sit
-    // just below their true values, so half a step is added to make that a rounding.
-    float NormaliseOccluderAngle(float fDegrees)
+    float WrapOccluderAngle(float fDegrees)
     {
+        if (fDegrees >= 0.0f && fDegrees < 360.0f)
+            return fDegrees;
+
         fDegrees = std::fmod(fDegrees, 360.0f);
-        if (fDegrees < 0.0f)
-            fDegrees += 360.0f;
-        return fDegrees + OCCLUDER_ANGLE_STEP / 2.0f;
+        return fDegrees < 0.0f ? std::fmod(fDegrees + 360.0f, 360.0f) : fDegrees;
     }
 
     bool IsFiniteVector(const CVector& vec)
@@ -808,9 +800,37 @@ namespace
         return true;
     }
 
-    CVector NormaliseOccluderRotation(const CVector& vecRotation)
+    CVector ObjectToOccluderRotation(const CVector& vecRotation)
     {
-        return CVector(NormaliseOccluderAngle(vecRotation.fX), NormaliseOccluderAngle(vecRotation.fY), NormaliseOccluderAngle(vecRotation.fZ));
+        if (vecRotation.fX == 0.0f && vecRotation.fY == 0.0f)
+            return vecRotation;
+
+        constexpr double dRadian = std::numbers::pi / 180.0;
+        const double     dSinX = std::sin(vecRotation.fX * dRadian);
+        const double     dCosX = std::cos(vecRotation.fX * dRadian);
+        const double     dSinY = std::sin(vecRotation.fY * dRadian);
+        const double     dCosY = std::cos(vecRotation.fY * dRadian);
+        const double     dSinZ = std::sin(vecRotation.fZ * dRadian);
+        const double     dCosZ = std::cos(vecRotation.fZ * dRadian);
+
+        const double dX = std::asin(std::clamp(dCosZ * dSinX * dCosY - dSinZ * dSinY, -1.0, 1.0));
+        const double dY = std::atan2(dCosZ * dSinY + dSinZ * dSinX * dCosY, dCosX * dCosY);
+        const double dZ = std::atan2(dSinZ * dCosY + dCosZ * dSinX * dSinY, dCosZ * dCosX);
+        return CVector(static_cast<float>(dX / dRadian), static_cast<float>(dY / dRadian), static_cast<float>(dZ / dRadian));
+    }
+
+    CVector WrapOccluderRotation(const CVector& vecRotation)
+    {
+        return CVector(WrapOccluderAngle(vecRotation.fX), WrapOccluderAngle(vecRotation.fY), WrapOccluderAngle(vecRotation.fZ));
+    }
+
+    void AddOccluderEntry(const CVector& vecPosition, const CVector& vecSize, const CVector& vecRotation, bool bInterior)
+    {
+        const CVector vecAngles = WrapOccluderRotation(ObjectToOccluderRotation(vecRotation)) +
+                                  CVector(OCCLUDER_ANGLE_STEP / 2.0f, OCCLUDER_ANGLE_STEP / 2.0f, OCCLUDER_ANGLE_STEP / 2.0f);
+        const auto pfnAddOne = (COcclusion_AddOne_t)FUNC_COcclusion_AddOne;
+        pfnAddOne(vecPosition.fX, vecPosition.fY, vecPosition.fZ, vecSize.fX, vecSize.fY, vecSize.fZ, vecAngles.fZ, vecAngles.fY, vecAngles.fX, 0,
+                  bInterior ? 1 : 0);
     }
 }  // namespace
 
@@ -830,7 +850,6 @@ void CWorldSA::CaptureOccluderBaseline()
     if (!m_InteriorOccluderBaseline.empty())
         MemCpyFast(m_InteriorOccluderBaseline.data(), (void*)ARRAY_COcclusion_InteriorOccluders, m_InteriorOccluderBaseline.size());
 
-    MemCpyFast(m_OccluderBaselineHeads, (void*)VAR_COcclusion_ListHeads, sizeof(m_OccluderBaselineHeads));
     m_bOccluderBaselineTaken = true;
 }
 
@@ -838,8 +857,6 @@ void CWorldSA::RebuildOccluders()
 {
     CaptureOccluderBaseline();
 
-    // Put the map back exactly as it was loaded, heads included, then let the engine thread the
-    // lists itself by replaying every scripted occluder through its own AddOne.
     if (!m_OccluderBaseline.empty())
         MemCpyFast((void*)ARRAY_COcclusion_Occluders, m_OccluderBaseline.data(), m_OccluderBaseline.size());
     if (!m_InteriorOccluderBaseline.empty())
@@ -847,30 +864,33 @@ void CWorldSA::RebuildOccluders()
 
     MemPutFast<uint>(VAR_COcclusion_NumOccluders, m_OccluderBaseline.size() / COCCLUSION_ENTRY_SIZE);
     MemPutFast<uint>(VAR_COcclusion_NumInteriorOccluders, m_InteriorOccluderBaseline.size() / COCCLUSION_ENTRY_SIZE);
-    MemCpyFast((void*)VAR_COcclusion_ListHeads, m_OccluderBaselineHeads, sizeof(m_OccluderBaselineHeads));
 
-    const auto pfnAddOne = (COcclusion_AddOne_t)FUNC_COcclusion_AddOne;
     for (SScriptedOccluder& occluder : m_ScriptedOccluders)
     {
         const DWORD dwCountAddress = occluder.bInterior ? VAR_COcclusion_NumInteriorOccluders : VAR_COcclusion_NumOccluders;
         const uint  uiIndex = *(uint*)dwCountAddress;
 
-        pfnAddOne(occluder.vecPosition.fX, occluder.vecPosition.fY, occluder.vecPosition.fZ, occluder.vecSize.fX, occluder.vecSize.fY, occluder.vecSize.fZ,
-                  occluder.vecRotation.fZ, occluder.vecRotation.fY, occluder.vecRotation.fX, 0, occluder.bInterior ? 1 : 0);
+        AddOccluderEntry(occluder.vecPosition, occluder.vecSize, occluder.vecRotation, occluder.bInterior);
 
         occluder.uiSlot = (*(uint*)dwCountAddress == uiIndex + 1) ? uiIndex : OCCLUDER_SLOT_NONE;
     }
 
-    RestartOccluderListWalk();
+    RelinkOccluders();
 }
 
-// The far list is walked sixteen entries per frame from a persistent cursor, so an entry pushed onto
-// its head could wait a full sweep before it is looked at. Clearing the cursor the way COcclusion::Init
-// does makes the next walk start from the head, and the newest occluder is the first thing it sees.
-void CWorldSA::RestartOccluderListWalk()
+void CWorldSA::RelinkOccluders()
 {
-    MemPutFast<std::uint16_t>(VAR_COcclusion_ListHeads + 8, 0xFFFF);
-    MemPutFast<std::uint16_t>(VAR_COcclusion_ListHeads + 12, 0xFFFF);
+    const uint uiCount = *(uint*)VAR_COcclusion_NumOccluders;
+    for (uint i = 0; i < uiCount; i++)
+    {
+        const DWORD dwLink = ARRAY_COcclusion_Occluders + i * COCCLUSION_ENTRY_SIZE + 0x10;
+        MemPutFast<std::uint16_t>(dwLink, (*(std::uint16_t*)dwLink & 0x8000) | ((i - 1) & 0x7FFF));
+    }
+
+    MemPutFast<std::uint16_t>(VAR_COcclusion_FarList, 0xFFFF);
+    MemPutFast<std::uint16_t>(VAR_COcclusion_NearList, uiCount - 1);
+    MemPutFast<std::uint16_t>(VAR_COcclusion_FarListWalk, 0xFFFF);
+    MemPutFast<std::uint16_t>(VAR_COcclusion_FarListWalkPrevious, 0xFFFF);
 }
 
 void CWorldSA::GetOccluderCapacity(bool bInterior, uint& uiOutUsed, uint& uiOutFree)
@@ -892,8 +912,6 @@ bool CWorldSA::AddOccluder(const CVector& vecPosition, const CVector& vecSize, c
     if (!IsOccluderGeometryValid(vecPosition, vecSize, vecRotation))
         return false;
 
-    // AddOne returns nothing and drops the call when the array is full, so the room has to be
-    // checked here or the caller would be told about an occluder that does not exist.
     uint uiUsed, uiFree;
     GetOccluderCapacity(bInterior, uiUsed, uiFree);
     if (uiFree == 0)
@@ -903,70 +921,51 @@ bool CWorldSA::AddOccluder(const CVector& vecPosition, const CVector& vecSize, c
     occluder.uiId = m_uiNextOccluderId++;
     occluder.vecPosition = vecPosition;
     occluder.vecSize = vecSize;
-    occluder.vecRotation = NormaliseOccluderRotation(vecRotation);
+    occluder.vecRotation = WrapOccluderRotation(vecRotation);
     occluder.bInterior = bInterior;
     occluder.pChangeSource = pChangeSource;
     m_ScriptedOccluders.push_back(occluder);
 
-    // AddOne only ever pushes onto the head of the far list, so a new occluder can go straight in;
-    // only removal has to rebuild. The count growing is the only sign that it kept the box.
     const DWORD dwCountAddress = bInterior ? VAR_COcclusion_NumInteriorOccluders : VAR_COcclusion_NumOccluders;
     const uint  uiCountBefore = *(uint*)dwCountAddress;
-    const auto  pfnAddOne = (COcclusion_AddOne_t)FUNC_COcclusion_AddOne;
-    pfnAddOne(occluder.vecPosition.fX, occluder.vecPosition.fY, occluder.vecPosition.fZ, occluder.vecSize.fX, occluder.vecSize.fY, occluder.vecSize.fZ,
-              occluder.vecRotation.fZ, occluder.vecRotation.fY, occluder.vecRotation.fX, 0, occluder.bInterior ? 1 : 0);
+    AddOccluderEntry(occluder.vecPosition, occluder.vecSize, occluder.vecRotation, occluder.bInterior);
     if (*(uint*)dwCountAddress != uiCountBefore + 1)
     {
         m_ScriptedOccluders.pop_back();
         return false;
     }
     m_ScriptedOccluders.back().uiSlot = uiCountBefore;
-    RestartOccluderListWalk();
+    if (!bInterior)
+        RelinkOccluders();
 
     uiOutId = occluder.uiId;
     return true;
 }
 
-// Rewrites an entry without disturbing the arrays. COcclusion::AddOne is the encoder: the new box is
-// appended past the live count, its first sixteen bytes are copied over the target and the count and
-// the list heads are put back, which leaves the scratch entry outside the count and unreachable from
-// any list. The link word at +0x10 is never touched, so the lists and the walk cursor survive.
 bool CWorldSA::WriteOccluderInPlace(const SScriptedOccluder& occluder, const CVector& vecPosition, const CVector& vecSize, const CVector& vecRotation)
 {
     const DWORD dwCountAddress = occluder.bInterior ? VAR_COcclusion_NumInteriorOccluders : VAR_COcclusion_NumOccluders;
     const DWORD dwArrayAddress = occluder.bInterior ? ARRAY_COcclusion_InteriorOccluders : ARRAY_COcclusion_Occluders;
-    const uint  uiMax = occluder.bInterior ? COCCLUSION_MAX_INTERIOR_OCCLUDERS : COCCLUSION_MAX_OCCLUDERS;
 
     const uint uiCount = *(uint*)dwCountAddress;
-    if (occluder.uiSlot >= uiCount || uiCount >= uiMax)
+    if (occluder.uiSlot >= uiCount)
         return false;
 
-    // The slot has to still hold this box. Anything else means the index went stale and the caller
-    // has to take the rebuild instead of writing over a stranger. The centre is the first three
-    // int16 of the entry, in quarter units.
     const DWORD   dwTarget = dwArrayAddress + occluder.uiSlot * COCCLUSION_ENTRY_SIZE;
     const auto*   pWords = reinterpret_cast<const std::int16_t*>(dwTarget);
     const CVector vecHeldPosition(pWords[0] * 0.25f, pWords[1] * 0.25f, pWords[2] * 0.25f);
 
     const CVector vecDrift = vecHeldPosition - occluder.vecPosition;
-    if (std::fabs(vecDrift.fX) > OCCLUDER_QUARTER_UNIT || std::fabs(vecDrift.fY) > OCCLUDER_QUARTER_UNIT || std::fabs(vecDrift.fZ) > OCCLUDER_QUARTER_UNIT)
+    if (std::fabs(vecDrift.fX) > OCCLUDER_POSITION_TOLERANCE || std::fabs(vecDrift.fY) > OCCLUDER_POSITION_TOLERANCE ||
+        std::fabs(vecDrift.fZ) > OCCLUDER_POSITION_TOLERANCE)
         return false;
 
-    std::uint32_t uiHeads[COCCLUSION_LIST_HEAD_COUNT];
-    MemCpyFast(uiHeads, (void*)VAR_COcclusion_ListHeads, sizeof(uiHeads));
-
-    const auto pfnAddOne = (COcclusion_AddOne_t)FUNC_COcclusion_AddOne;
-    pfnAddOne(vecPosition.fX, vecPosition.fY, vecPosition.fZ, vecSize.fX, vecSize.fY, vecSize.fZ, vecRotation.fZ, vecRotation.fY, vecRotation.fX, 0,
-              occluder.bInterior ? 1 : 0);
-
-    // A dropped call writes nothing, so there is nothing to undo
-    if (*(uint*)dwCountAddress != uiCount + 1)
-        return false;
-
-    MemCpyFast((void*)dwTarget, (void*)(dwArrayAddress + uiCount * COCCLUSION_ENTRY_SIZE), 0x10);
-
+    MemPutFast<uint>(dwCountAddress, occluder.uiSlot);
+    AddOccluderEntry(vecPosition, vecSize, vecRotation, occluder.bInterior);
     MemPutFast<uint>(dwCountAddress, uiCount);
-    MemCpyFast((void*)VAR_COcclusion_ListHeads, uiHeads, sizeof(uiHeads));
+
+    if (!occluder.bInterior)
+        RelinkOccluders();
     return true;
 }
 
@@ -983,14 +982,12 @@ bool CWorldSA::SetOccluder(uint uiId, const CVector& vecPosition, const CVector&
     if (pChangeSource && iter->pChangeSource != pChangeSource)
         return false;
 
-    // The slot is never given up, so unlike a remove and add this cannot half succeed and leave the
-    // caller with nothing when another resource takes the freed slot in between.
-    const CVector vecNormalised = NormaliseOccluderRotation(vecRotation);
-    const bool    bInPlace = WriteOccluderInPlace(*iter, vecPosition, vecSize, vecNormalised);
+    const CVector vecWrapped = WrapOccluderRotation(vecRotation);
+    const bool    bInPlace = WriteOccluderInPlace(*iter, vecPosition, vecSize, vecWrapped);
 
     iter->vecPosition = vecPosition;
     iter->vecSize = vecSize;
-    iter->vecRotation = vecNormalised;
+    iter->vecRotation = vecWrapped;
 
     if (!bInPlace)
         RebuildOccluders();
@@ -1005,7 +1002,6 @@ bool CWorldSA::RemoveOccluder(uint uiId, void* pChangeSource)
     if (iter == m_ScriptedOccluders.end())
         return false;
 
-    // A resource can only remove the occluders it created itself
     if (pChangeSource && iter->pChangeSource != pChangeSource)
         return false;
 
