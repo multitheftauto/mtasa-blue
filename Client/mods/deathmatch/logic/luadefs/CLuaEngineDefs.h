@@ -70,7 +70,9 @@ public:
     static bool          EngineRestoreOccluder(lua_State* const luaVM, std::uint32_t uiId);
     static std::uint32_t EngineRemoveOccluders(lua_State* const luaVM, float fX, float fY, float fZ, float fRadius, std::optional<bool> bInterior);
     static std::uint32_t EngineRestoreOccluders(lua_State* const luaVM, float fX, float fY, float fZ, float fRadius, std::optional<bool> bInterior);
-    LUA_DECLARE(EngineGetOccluders);
+
+    static std::vector<std::unordered_map<std::string_view, std::variant<std::uint32_t, float, bool>>> EngineGetOccluders(std::optional<bool> bInterior);
+
     static CLuaMultiReturn<std::uint32_t, std::uint32_t>   EngineGetOccluderCapacity(std::optional<bool> bInterior);
     static uint                                            EngineGetModelFlags(uint uiModelID);
     static bool                                            EngineSetModelFlags(uint uiModelID, uint uiFlags, std::optional<bool> bIdeFlags);

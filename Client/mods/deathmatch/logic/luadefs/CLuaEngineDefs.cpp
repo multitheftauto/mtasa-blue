@@ -100,7 +100,7 @@ void CLuaEngineDefs::LoadFunctions()
         {"engineRestoreOccluder", ArgumentParser<EngineRestoreOccluder>},
         {"engineRemoveOccluders", ArgumentParser<EngineRemoveOccluders>},
         {"engineRestoreOccluders", ArgumentParser<EngineRestoreOccluders>},
-        {"engineGetOccluders", EngineGetOccluders},
+        {"engineGetOccluders", ArgumentParser<EngineGetOccluders>},
         {"engineGetOccluderCapacity", ArgumentParser<EngineGetOccluderCapacity>},
         {"engineReplaceCOL", EngineReplaceCOL},
         {"engineRestoreCOL", EngineRestoreCOL},
@@ -781,64 +781,35 @@ std::uint32_t CLuaEngineDefs::EngineRestoreOccluders(lua_State* const luaVM, flo
     return g_pGame->GetWorld()->RestoreOccludersInRadius(CVector(fX, fY, fZ), fRadius, bInterior.value_or(false), pLuaMain->GetResource());
 }
 
-int CLuaEngineDefs::EngineGetOccluders(lua_State* luaVM)
+std::vector<std::unordered_map<std::string_view, std::variant<std::uint32_t, float, bool>>> CLuaEngineDefs::EngineGetOccluders(std::optional<bool> bInterior)
 {
-    bool bInterior = false;
-
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadBool(bInterior, false);
-
-    if (argStream.HasErrors())
-    {
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
-        lua_pushboolean(luaVM, false);
-        return 1;
-    }
-
     std::vector<SOccluderInfo> occluders;
-    g_pGame->GetWorld()->GetOccluders(bInterior, occluders);
+    g_pGame->GetWorld()->GetOccluders(bInterior.value_or(false), occluders);
 
-    lua_createtable(luaVM, static_cast<int>(occluders.size()), 0);
+    std::vector<std::unordered_map<std::string_view, std::variant<std::uint32_t, float, bool>>> result;
+    result.reserve(occluders.size());
 
-    int iIndex = 1;
     for (const SOccluderInfo& info : occluders)
     {
-        lua_createtable(luaVM, 0, 14);
-
-        lua_pushstring(luaVM, "id");
-        lua_pushnumber(luaVM, info.uiId);
-        lua_settable(luaVM, -3);
-
-        const char* const szKeys[9] = {"x", "y", "z", "sizeX", "sizeY", "sizeZ", "rotX", "rotY", "rotZ"};
-        const float       fValues[9] = {info.vecPosition.fX, info.vecPosition.fY, info.vecPosition.fZ, info.vecSize.fX,    info.vecSize.fY,
-                                        info.vecSize.fZ,     info.vecRotation.fX, info.vecRotation.fY, info.vecRotation.fZ};
-        for (int i = 0; i < 9; i++)
-        {
-            lua_pushstring(luaVM, szKeys[i]);
-            lua_pushnumber(luaVM, fValues[i]);
-            lua_settable(luaVM, -3);
-        }
-
-        lua_pushstring(luaVM, "interior");
-        lua_pushboolean(luaVM, info.bInterior);
-        lua_settable(luaVM, -3);
-
-        lua_pushstring(luaVM, "enabled");
-        lua_pushboolean(luaVM, info.bEnabled);
-        lua_settable(luaVM, -3);
-
-        lua_pushstring(luaVM, "active");
-        lua_pushboolean(luaVM, info.bActive);
-        lua_settable(luaVM, -3);
-
-        lua_pushstring(luaVM, "scripted");
-        lua_pushboolean(luaVM, info.bScripted);
-        lua_settable(luaVM, -3);
-
-        lua_rawseti(luaVM, -2, iIndex++);
+        result.push_back({
+            {"id", info.uiId},
+            {"x", info.vecPosition.fX},
+            {"y", info.vecPosition.fY},
+            {"z", info.vecPosition.fZ},
+            {"sizeX", info.vecSize.fX},
+            {"sizeY", info.vecSize.fY},
+            {"sizeZ", info.vecSize.fZ},
+            {"rotX", info.vecRotation.fX},
+            {"rotY", info.vecRotation.fY},
+            {"rotZ", info.vecRotation.fZ},
+            {"interior", info.bInterior},
+            {"enabled", info.bEnabled},
+            {"active", info.bActive},
+            {"scripted", info.bScripted},
+        });
     }
 
-    return 1;
+    return result;
 }
 
 CLuaMultiReturn<std::uint32_t, std::uint32_t> CLuaEngineDefs::EngineGetOccluderCapacity(std::optional<bool> bInterior)
