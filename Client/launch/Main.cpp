@@ -11,20 +11,23 @@
 
 #include "StdInc.h"
 
-#include <array>
-#include <bit>
-#include <expected>
-#include <filesystem>
-#include <format>
-#include <ranges>
-#include <span>
-#include <string_view>
-#include <type_traits>
-#include <utility>
+// C++ STL
+#include <array>        // std::array for safe command buffer
+#include <bit>          // std::bit_cast for safe function pointer conversion
+#include <expected>     // std::expected/std::unexpected for error handling
+#include <filesystem>   // std::filesystem::path for safe path composition
+#include <format>       // std::format for string formatting
+#include <ranges>       // std::ranges::copy/copy_n for safe copying
+#include <span>         // std::span for memory view with bounds checking
+#include <string_view>  // std::string_view for string parameters and constants
+#include <type_traits>  // std::is_trivially_copyable_v for compile-time checks
+#include <utility>      // std::forward for perfect forwarding
 
-#include <cstring>
+// C STL
+#include <cstring>  // std::strlen for C string length
 
-#include <psapi.h>
+// Platform-specific headers
+#include <psapi.h>  // GetModuleInformation, MODULEINFO
 
 /*
     IMPORTANT
@@ -54,6 +57,7 @@ namespace mta::launcher
         LoadFailed = 3
     };
 
+    // concepts for type safety
     template <std::size_t N>
     concept ValidBufferSize = N > 0 && N <= 65536;
 
@@ -63,6 +67,7 @@ namespace mta::launcher
     constexpr std::string_view LOADER_DLL = "loader.dll";
 #endif
 
+    // RAII wrapper for preserving GetLastError
     class [[nodiscard]] LastErrorPreserver
     {
         DWORD saved_error_;
@@ -78,6 +83,7 @@ namespace mta::launcher
         LastErrorPreserver& operator=(LastErrorPreserver&&) = delete;
     };
 
+    // RAII scope_exit with perfect forwarding
     template <typename F>
     struct [[nodiscard]] scope_exit
     {
@@ -99,6 +105,7 @@ namespace mta::launcher
         return scope_exit<F>{std::forward<F>(f)};
     }
 
+    // DLL directory guard with error preservation and optimized allocation
     class [[nodiscard]] DllDirectoryGuard
     {
         std::wstring original_dir;
@@ -151,6 +158,7 @@ namespace mta::launcher
         DllDirectoryGuard& operator=(DllDirectoryGuard&&) = delete;
     };
 
+    // COM initialization with error handling
     [[nodiscard]] std::expected<void, HRESULT> InitializeCOM() noexcept
     {
         HRESULT hr = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
@@ -159,6 +167,7 @@ namespace mta::launcher
         return {};
     }
 
+    // Library loading with optimized string conversion
     [[nodiscard]] std::expected<HMODULE, DllLoadError> LoadLibrarySafe(const SString& dll_path, std::string_view dll_name, const SString& mta_path, DWORD& out_error)
     {
         out_error = ERROR_SUCCESS;
@@ -208,6 +217,7 @@ namespace mta::launcher
         return std::unexpected(DllLoadError::LoadFailed);
     }
 
+    // Function execution with bounds checking and secure conversion
     [[nodiscard]] std::expected<int, LoadResult> ExecuteDoWinMain(HMODULE module, HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show)
     {
         using DoWinMainFunc = int (*)(HINSTANCE, HINSTANCE, LPSTR, int);
@@ -222,6 +232,7 @@ namespace mta::launcher
             return std::unexpected(LoadResult::FunctionError);
         }
 
+        // Validate function pointer within module bounds
         MODULEINFO info{};
         if (!GetModuleInformation(GetCurrentProcess(), module, &info, sizeof(info)))
             return std::unexpected(LoadResult::FunctionError);
@@ -235,6 +246,7 @@ namespace mta::launcher
             return std::unexpected(LoadResult::FunctionError);
         }
 
+        // Command line handling
         constexpr std::size_t MAX_CMD = 8192;
         static_assert(ValidBufferSize<MAX_CMD>);
 
@@ -248,6 +260,7 @@ namespace mta::launcher
             std::ranges::copy(src_view, safe_cmd.begin());
         }
 
+        // Function pointer conversion with safety checks
         static_assert(sizeof(FARPROC) == sizeof(DoWinMainFunc), "Function pointer size mismatch");
         static_assert(alignof(FARPROC) == alignof(DoWinMainFunc), "Function pointer alignment mismatch");
         static_assert(std::is_trivially_copyable_v<FARPROC>, "FARPROC must be trivially copyable for bit_cast");
@@ -268,6 +281,7 @@ namespace mta::launcher
         }
     }
 
+    // Path validation
     [[nodiscard]] bool ValidatePathSafety(std::string_view path)
     {
         WString path_w = FromUTF8(SStringX(path.data(), path.size()));
@@ -279,6 +293,7 @@ namespace mta::launcher
         return len > 0 && len < resolved.size();
     }
 
+    // Path discovery with validation
     [[nodiscard]] std::expected<SString, LoadResult> FindMtaPath(const SString& launch_path)
     {
         if (!ValidatePathSafety(launch_path)) [[unlikely]]
@@ -312,9 +327,11 @@ int WINAPI WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance, _
 {
     using namespace mta::launcher;
 
+    // Configure silent error handling
     _set_abort_behavior(0, _WRITE_ABORT_MSG | _CALL_REPORTFAULT);
     SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX | SEM_NOOPENFILEERRORBOX);
 
+    // COM initialization
     auto com_result = InitializeCOM();
     if (!com_result) [[unlikely]]
     {
@@ -328,8 +345,10 @@ int WINAPI WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance, _
                 CoUninitialize();
         });
 
+    // Set taskbar grouping
     [[maybe_unused]] HRESULT hr = SetCurrentProcessExplicitAppUserModelID(L"Multi Theft Auto " MTA_STR(MTASA_VERSION_MAJOR) L"." MTA_STR(MTASA_VERSION_MINOR));
 
+    // Path discovery
     SString launch_path = GetLaunchPath();
     auto    mta_path_result = FindMtaPath(launch_path);
 
@@ -343,6 +362,7 @@ int WINAPI WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance, _
 
     AddReportLog(5725, SString("Launcher Main: Launch: '%s', MTA: '%s'", launch_path.c_str(), mta_path.c_str()));
 
+    // DLL loading
     DWORD load_error = ERROR_SUCCESS;
     auto  module_result = LoadLibrarySafe(dll_path, LOADER_DLL, mta_path, load_error);
 
@@ -351,6 +371,7 @@ int WINAPI WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance, _
         SString msg = std::format("Launcher Main: Failed to load: '{}'\n\n{}", dll_path.data(), GetSystemErrorMessage(load_error).data());
         AddReportLog(5711, msg);
 
+        // Pattern matching
         switch (module_result.error())
         {
             case DllLoadError::FileNotFound:
@@ -368,6 +389,7 @@ int WINAPI WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance, _
 
     HMODULE module = module_result.value();
 
+    // RAII module cleanup
     auto module_cleanup = make_scope_exit(
         [module]() noexcept
         {
@@ -375,6 +397,7 @@ int WINAPI WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance, _
                 FreeLibrary(module);
         });
 
+    // Execution with concepts
     auto exec_result = ExecuteDoWinMain(module, hInstance, hPrevInstance, lpCmdLine, nCmdShow);
 
     return exec_result.value_or(std::to_underlying(LoadResult::FunctionError));
