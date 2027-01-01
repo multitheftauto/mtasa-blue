@@ -2,17 +2,20 @@
  *
  *  PROJECT:     Multi Theft Auto v1.0
  *  LICENSE:     See LICENSE in the top level directory
- *  FILE:        mods/shared_logic/lua/CLuaFunctionDefs.Voice.cpp
+ *  FILE:        mods/deathmatch/logic/luadefs/CLuaVoiceDefs.h
  *  PURPOSE:     Lua Voice function definitions class
  *
  *  Multi Theft Auto is available from https://www.multitheftauto.com/
  *
  *****************************************************************************/
 
-#include "StdInc.h"
+#pragma once
+#include "CLuaDefs.h"
 
-int CLuaFunctionDefs::IsVoiceEnabled(lua_State* luaVM)
+class CLuaVoiceDefs : public CLuaDefs
 {
-    lua_pushboolean(luaVM, g_pClientGame->GetVoiceRecorder()->IsEnabled());
-    return 1;
-}
+public:
+    static void LoadFunctions();
+
+    static bool IsVoiceEnabled() noexcept;
+};

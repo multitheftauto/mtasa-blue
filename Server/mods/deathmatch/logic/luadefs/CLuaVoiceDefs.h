@@ -12,11 +12,14 @@
 #pragma once
 #include "CLuaDefs.h"
 
+class CPlayer;
+
 class CLuaVoiceDefs : public CLuaDefs
 {
 public:
     static void LoadFunctions();
-    LUA_DECLARE(IsVoiceEnabled);
-    LUA_DECLARE(SetPlayerVoiceBroadcastTo);
-    LUA_DECLARE(setPlayerVoiceIgnoreFrom);
+
+    static bool IsVoiceEnabled() noexcept;
+    static bool SetPlayerVoiceBroadcastTo(CPlayer* player, std::optional<std::variant<CElement*, std::vector<CElement*>>> broadcastTo);
+    static bool SetPlayerVoiceIgnoreFrom(CPlayer* player, std::optional<std::variant<CElement*, std::vector<CElement*>>> ignoreFrom);
 };
