@@ -12,23 +12,28 @@
 #pragma once
 #include "CLuaDefs.h"
 
+class CClientSearchLight;
+
 class CLuaSearchLightDefs : public CLuaDefs
 {
 public:
     static void LoadFunctions();
     static void AddClass(lua_State* luaVM);
 
-    LUA_DECLARE(CreateSearchLight);
+    static CClientSearchLight* CreateSearchLight(lua_State* luaVM, CVector start, CVector end, float startRadius, float endRadius,
+                                                 std::optional<bool> renderSpot);
 
-    LUA_DECLARE_OOP(GetSearchLightStartPosition);
-    LUA_DECLARE_OOP(GetSearchLightEndPosition);
-    LUA_DECLARE(GetSearchLightStartRadius);
-    LUA_DECLARE(GetSearchLightEndRadius);
+    static CLuaMultiReturn<float, float, float> GetSearchLightStartPosition(CClientSearchLight* searchLight) noexcept;
+    static CVector                              OOP_GetSearchLightStartPosition(CClientSearchLight* searchLight) noexcept;
+    static CLuaMultiReturn<float, float, float> GetSearchLightEndPosition(CClientSearchLight* searchLight) noexcept;
+    static CVector                              OOP_GetSearchLightEndPosition(CClientSearchLight* searchLight) noexcept;
+    static float                                GetSearchLightStartRadius(CClientSearchLight* searchLight) noexcept;
+    static float                                GetSearchLightEndRadius(CClientSearchLight* searchLight) noexcept;
 
-    LUA_DECLARE(SetSearchLightStartPosition);
-    LUA_DECLARE(SetSearchLightEndPosition);
-    LUA_DECLARE(SetSearchLightStartRadius);
-    LUA_DECLARE(SetSearchLightEndRadius);
+    static bool SetSearchLightStartPosition(CClientSearchLight* searchLight, CVector position);
+    static bool SetSearchLightEndPosition(CClientSearchLight* searchLight, CVector position);
+    static bool SetSearchLightStartRadius(CClientSearchLight* searchLight, float radius);
+    static bool SetSearchLightEndRadius(CClientSearchLight* searchLight, float radius);
 
     static CLuaMultiReturn<std::uint8_t, std::uint8_t, std::uint8_t, std::uint8_t> GetSearchLightColor(CClientSearchLight* searchLight);
     static void                                                                    SetSearchLightColor(CClientSearchLight* searchLight, SColor color);

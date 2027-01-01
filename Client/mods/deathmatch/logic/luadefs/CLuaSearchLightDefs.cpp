@@ -10,22 +10,23 @@
  *****************************************************************************/
 
 #include "StdInc.h"
+#include "lua/CLuaFunctionParser.h"
 
 void CLuaSearchLightDefs::LoadFunctions()
 {
     constexpr static const std::pair<const char*, lua_CFunction> functions[]{
-        {"createSearchLight", CreateSearchLight},
+        {"createSearchLight", ArgumentParserWarn<false, CreateSearchLight>},
 
-        {"getSearchLightStartPosition", GetSearchLightStartPosition},
-        {"getSearchLightEndPosition", GetSearchLightEndPosition},
-        {"getSearchLightStartRadius", GetSearchLightStartRadius},
-        {"getSearchLightEndRadius", GetSearchLightEndRadius},
+        {"getSearchLightStartPosition", ArgumentParserWarn<false, GetSearchLightStartPosition>},
+        {"getSearchLightEndPosition", ArgumentParserWarn<false, GetSearchLightEndPosition>},
+        {"getSearchLightStartRadius", ArgumentParserWarn<false, GetSearchLightStartRadius>},
+        {"getSearchLightEndRadius", ArgumentParserWarn<false, GetSearchLightEndRadius>},
         {"getSearchLightColor", ArgumentParser<GetSearchLightColor>},
 
-        {"setSearchLightStartPosition", SetSearchLightStartPosition},
-        {"setSearchLightEndPosition", SetSearchLightEndPosition},
-        {"setSearchLightStartRadius", SetSearchLightStartRadius},
-        {"setSearchLightEndRadius", SetSearchLightEndRadius},
+        {"setSearchLightStartPosition", ArgumentParserWarn<false, SetSearchLightStartPosition>},
+        {"setSearchLightEndPosition", ArgumentParserWarn<false, SetSearchLightEndPosition>},
+        {"setSearchLightStartRadius", ArgumentParserWarn<false, SetSearchLightStartRadius>},
+        {"setSearchLightEndRadius", ArgumentParserWarn<false, SetSearchLightEndRadius>},
         {"setSearchLightColor", ArgumentParser<SetSearchLightColor>},
     };
 
@@ -39,8 +40,8 @@ void CLuaSearchLightDefs::AddClass(lua_State* luaVM)
     lua_newclass(luaVM);
 
     lua_classfunction(luaVM, "create", "createSearchLight");
-    lua_classfunction(luaVM, "getStartPosition", OOP_GetSearchLightStartPosition);
-    lua_classfunction(luaVM, "getEndPosition", OOP_GetSearchLightEndPosition);
+    lua_classfunction(luaVM, "getStartPosition", ArgumentParserWarn<false, OOP_GetSearchLightStartPosition>);
+    lua_classfunction(luaVM, "getEndPosition", ArgumentParserWarn<false, OOP_GetSearchLightEndPosition>);
     lua_classfunction(luaVM, "getStartRadius", "getSearchLightStartRadius");
     lua_classfunction(luaVM, "getEndRadius", "getSearchLightEndRadius");
     lua_classfunction(luaVM, "setStartPosition", "setSearchLightStartPosition");
@@ -48,271 +49,88 @@ void CLuaSearchLightDefs::AddClass(lua_State* luaVM)
     lua_classfunction(luaVM, "setStartRadius", "setSearchLightStartRadius");
     lua_classfunction(luaVM, "setEndRadius", "setSearchLightEndRadius");
 
-    lua_classvariable(luaVM, "startPosition", SetSearchLightStartPosition, OOP_GetSearchLightStartPosition);
-    lua_classvariable(luaVM, "endPosition", SetSearchLightEndPosition, OOP_GetSearchLightEndPosition);
+    lua_classvariable(luaVM, "startPosition", ArgumentParserWarn<false, SetSearchLightStartPosition>,
+                      ArgumentParserWarn<false, OOP_GetSearchLightStartPosition>);
+    lua_classvariable(luaVM, "endPosition", ArgumentParserWarn<false, SetSearchLightEndPosition>, ArgumentParserWarn<false, OOP_GetSearchLightEndPosition>);
     lua_classvariable(luaVM, "startRadius", "setSearchLightStartRadius", "getSearchLightStartRadius");
     lua_classvariable(luaVM, "endRadius", "setSearchLightEndRadius", "getSearchLightEndRadius");
 
     lua_registerclass(luaVM, "SearchLight", "Element");
 }
 
-int CLuaSearchLightDefs::CreateSearchLight(lua_State* luaVM)
+CClientSearchLight* CLuaSearchLightDefs::CreateSearchLight(lua_State* luaVM, CVector start, CVector end, float startRadius, float endRadius,
+                                                           std::optional<bool> renderSpot)
 {
-    //  searchlight createSearchLight ( float startX, float startY, float startZ, float endX, float endY, float endZ, float startRadius, float endRadius [, bool
-    //  renderSpot = true ] )
-    CVector vecStart, vecEnd;
-    float   startRadius, endRadius;
-    bool    renderSpot;
+    CResource& resource = lua_getownerresource(luaVM);
 
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadVector3D(vecStart);
-    argStream.ReadVector3D(vecEnd);
-    argStream.ReadNumber(startRadius);
-    argStream.ReadNumber(endRadius);
-    argStream.ReadBool(renderSpot, true);
+    CClientSearchLight* light = new CClientSearchLight(m_pManager, INVALID_ELEMENT_ID);
+    light->SetParent(resource.GetResourceDynamicEntity());
+    light->SetStartPosition(start);
+    light->SetEndPosition(end);
+    light->SetStartRadius(startRadius);
+    light->SetEndRadius(endRadius);
+    light->SetRenderSpot(renderSpot.value_or(true));
 
-    if (!argStream.HasErrors())
-    {
-        CLuaMain*  pLuaMain = m_pLuaManager->GetVirtualMachine(luaVM);
-        CResource* pResource = pLuaMain ? pLuaMain->GetResource() : nullptr;
+    if (CElementGroup* elementGroup = resource.GetElementGroup())
+        elementGroup->Add(light);
 
-        if (pResource)
-        {
-            auto pLight = CStaticFunctionDefinitions::CreateSearchLight(*pResource, vecStart, vecEnd, startRadius, endRadius, renderSpot);
-            if (pLight)
-            {
-                CElementGroup* pGroup = pResource->GetElementGroup();
-                if (pGroup)
-                    pGroup->Add(pLight);
-
-                lua_pushelement(luaVM, pLight);
-                return 1;
-            }
-        }
-    }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
-
-    lua_pushboolean(luaVM, false);
-    return 1;
+    return light;
 }
 
-int CLuaSearchLightDefs::GetSearchLightStartPosition(lua_State* luaVM)
+CLuaMultiReturn<float, float, float> CLuaSearchLightDefs::GetSearchLightStartPosition(CClientSearchLight* searchLight) noexcept
 {
-    //  bool getSearchLightStartPosition ( searchlight light )
-    CClientSearchLight* pSearchLight;
-
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadUserData(pSearchLight);
-
-    if (!argStream.HasErrors())
-    {
-        auto pos = pSearchLight->GetStartPosition();
-        lua_pushnumber(luaVM, pos.fX);
-        lua_pushnumber(luaVM, pos.fY);
-        lua_pushnumber(luaVM, pos.fZ);
-        return 3;
-    }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
-
-    lua_pushboolean(luaVM, false);
-    return 1;
+    const CVector& position = searchLight->GetStartPosition();
+    return CLuaMultiReturn<float, float, float>{position.fX, position.fY, position.fZ};
 }
 
-int CLuaSearchLightDefs::GetSearchLightEndPosition(lua_State* luaVM)
+CVector CLuaSearchLightDefs::OOP_GetSearchLightStartPosition(CClientSearchLight* searchLight) noexcept
 {
-    //  bool getSearchLightEndPosition ( searchlight light )
-    CClientSearchLight* pSearchLight;
-
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadUserData(pSearchLight);
-
-    if (!argStream.HasErrors())
-    {
-        auto pos = pSearchLight->GetEndPosition();
-        lua_pushnumber(luaVM, pos.fX);
-        lua_pushnumber(luaVM, pos.fY);
-        lua_pushnumber(luaVM, pos.fZ);
-        return 3;
-    }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
-
-    lua_pushboolean(luaVM, false);
-    return 1;
+    return searchLight->GetStartPosition();
 }
 
-int CLuaSearchLightDefs::GetSearchLightStartRadius(lua_State* luaVM)
+CLuaMultiReturn<float, float, float> CLuaSearchLightDefs::GetSearchLightEndPosition(CClientSearchLight* searchLight) noexcept
 {
-    //  float getSearchLightStartRadius ( searchlight light )
-    CClientSearchLight* pSearchLight;
-
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadUserData(pSearchLight);
-
-    if (!argStream.HasErrors())
-    {
-        lua_pushnumber(luaVM, pSearchLight->GetStartRadius());
-        return 1;
-    }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
-
-    lua_pushboolean(luaVM, false);
-    return 1;
+    const CVector& position = searchLight->GetEndPosition();
+    return CLuaMultiReturn<float, float, float>{position.fX, position.fY, position.fZ};
 }
 
-int CLuaSearchLightDefs::GetSearchLightEndRadius(lua_State* luaVM)
+CVector CLuaSearchLightDefs::OOP_GetSearchLightEndPosition(CClientSearchLight* searchLight) noexcept
 {
-    //  float getSearchLightEndRadius ( searchlight light )
-    CClientSearchLight* pSearchLight;
-
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadUserData(pSearchLight);
-
-    if (!argStream.HasErrors())
-    {
-        lua_pushnumber(luaVM, pSearchLight->GetEndRadius());
-        return 1;
-    }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
-
-    lua_pushboolean(luaVM, false);
-    return 1;
+    return searchLight->GetEndPosition();
 }
 
-int CLuaSearchLightDefs::SetSearchLightStartPosition(lua_State* luaVM)
+float CLuaSearchLightDefs::GetSearchLightStartRadius(CClientSearchLight* searchLight) noexcept
 {
-    //  bool setSearchLightStartPosition ( searchlight light, Vector3 position )
-    CClientSearchLight* pSearchLight;
-    CVector             position;
-
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadUserData(pSearchLight);
-    argStream.ReadVector3D(position);
-
-    if (!argStream.HasErrors())
-    {
-        pSearchLight->SetStartPosition(position);
-        lua_pushboolean(luaVM, true);
-        return 1;
-    }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
-
-    lua_pushboolean(luaVM, false);
-    return 1;
+    return searchLight->GetStartRadius();
 }
 
-int CLuaSearchLightDefs::SetSearchLightEndPosition(lua_State* luaVM)
+float CLuaSearchLightDefs::GetSearchLightEndRadius(CClientSearchLight* searchLight) noexcept
 {
-    //  bool setSearchLightEndPosition ( searchlight light, Vector3 position )
-    CClientSearchLight* pSearchLight;
-    CVector             position;
-
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadUserData(pSearchLight);
-    argStream.ReadVector3D(position);
-
-    if (!argStream.HasErrors())
-    {
-        pSearchLight->SetEndPosition(position);
-        lua_pushboolean(luaVM, true);
-        return 1;
-    }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
-
-    lua_pushboolean(luaVM, false);
-    return 1;
+    return searchLight->GetEndRadius();
 }
 
-int CLuaSearchLightDefs::SetSearchLightStartRadius(lua_State* luaVM)
+bool CLuaSearchLightDefs::SetSearchLightStartPosition(CClientSearchLight* searchLight, CVector position)
 {
-    //  bool setSearchLightStartRadius ( searchlight light, float radius )
-    CClientSearchLight* pSearchLight;
-    float               radius;
-
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadUserData(pSearchLight);
-    argStream.ReadNumber(radius);
-
-    if (!argStream.HasErrors())
-    {
-        pSearchLight->SetStartRadius(radius);
-        lua_pushboolean(luaVM, true);
-        return 1;
-    }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
-
-    lua_pushboolean(luaVM, false);
-    return 1;
+    searchLight->SetStartPosition(position);
+    return true;
 }
 
-int CLuaSearchLightDefs::SetSearchLightEndRadius(lua_State* luaVM)
+bool CLuaSearchLightDefs::SetSearchLightEndPosition(CClientSearchLight* searchLight, CVector position)
 {
-    //  bool setSearchLightEndRadius ( searchlight light, float radius )
-    CClientSearchLight* pSearchLight;
-    float               radius;
-
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadUserData(pSearchLight);
-    argStream.ReadNumber(radius);
-
-    if (!argStream.HasErrors())
-    {
-        pSearchLight->SetEndRadius(radius);
-        lua_pushboolean(luaVM, true);
-        return 1;
-    }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
-
-    lua_pushboolean(luaVM, false);
-    return 1;
+    searchLight->SetEndPosition(position);
+    return true;
 }
 
-int CLuaSearchLightDefs::OOP_GetSearchLightStartPosition(lua_State* luaVM)
+bool CLuaSearchLightDefs::SetSearchLightStartRadius(CClientSearchLight* searchLight, float radius)
 {
-    //  bool getSearchLightStartPosition ( searchlight light )
-    CClientSearchLight* pSearchLight;
-
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadUserData(pSearchLight);
-
-    if (!argStream.HasErrors())
-    {
-        lua_pushvector(luaVM, pSearchLight->GetStartPosition());
-        return 1;
-    }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
-
-    lua_pushboolean(luaVM, false);
-    return 1;
+    searchLight->SetStartRadius(radius);
+    return true;
 }
 
-int CLuaSearchLightDefs::OOP_GetSearchLightEndPosition(lua_State* luaVM)
+bool CLuaSearchLightDefs::SetSearchLightEndRadius(CClientSearchLight* searchLight, float radius)
 {
-    //  bool getSearchLightEndPosition ( searchlight light )
-    CClientSearchLight* pSearchLight;
-
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadUserData(pSearchLight);
-
-    if (!argStream.HasErrors())
-    {
-        lua_pushvector(luaVM, pSearchLight->GetEndPosition());
-        return 1;
-    }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
-
-    lua_pushboolean(luaVM, false);
-    return 1;
+    searchLight->SetEndRadius(radius);
+    return true;
 }
 
 CLuaMultiReturn<std::uint8_t, std::uint8_t, std::uint8_t, std::uint8_t> CLuaSearchLightDefs::GetSearchLightColor(CClientSearchLight* searchLight)
