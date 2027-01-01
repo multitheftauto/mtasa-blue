@@ -10,7 +10,7 @@
  *****************************************************************************/
 
 #include "StdInc.h"
-#include <lua/CLuaFunctionParser.h>
+#include "lua/CLuaFunctionParser.h"
 
 void CLuaSearchLightDefs::LoadFunctions()
 {
