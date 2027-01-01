@@ -11,35 +11,50 @@
 
 #include "StdInc.h"
 #include "game/CWeaponStatManager.h"
+#include "lua/CLuaFunctionParser.h"
 
 #define MIN_CLIENT_REQ_WEAPON_PROPERTY_FLAG "1.3.5-9.06139"
+
+static eWeaponType ParseWeaponType(const std::variant<int, std::string>& weaponType)
+{
+    eWeaponType type = eWeaponType::WEAPONTYPE_INVALID;
+    if (std::holds_alternative<int>(weaponType))
+        type = static_cast<eWeaponType>(std::get<int>(weaponType));
+    else
+        StringToEnum(std::get<std::string>(weaponType), type);
+
+    if (type < eWeaponType::WEAPONTYPE_UNARMED || type > eWeaponType::WEAPONTYPE_FLARE)
+        throw LuaFunctionError("Weapon ID or name is invalid.", true);
+
+    return type;
+}
 
 void CLuaWeaponDefs::LoadFunctions()
 {
     constexpr static const std::pair<const char*, lua_CFunction> functions[]{
-        {"getWeaponNameFromID", GetWeaponNameFromID},
-        {"getWeaponIDFromName", GetWeaponIDFromName},
-        {"getSlotFromWeapon", GetSlotFromWeapon},
-        {"createWeapon", CreateWeapon},
-        {"setWeaponProperty", SetWeaponProperty},
+        {"getWeaponNameFromID", ArgumentParserWarn<false, GetWeaponNameFromID>},
+        {"getWeaponIDFromName", ArgumentParserWarn<false, GetWeaponIDFromName>},
+        {"getSlotFromWeapon", ArgumentParserWarn<false, GetSlotFromWeapon>},
+        {"createWeapon", ArgumentParserWarn<false, CreateWeapon>},
+        {"setWeaponProperty", ArgumentParserWarn<false, SetWeaponProperty>},
         {"getWeaponProperty", ArgumentParserWarn<false, GetWeaponProperty>},
         {"getOriginalWeaponProperty", ArgumentParserWarn<false, GetOriginalWeaponProperty>},
-        {"fireWeapon", FireWeapon},
-        {"setWeaponState", SetWeaponState},
-        {"getWeaponState", GetWeaponState},
-        {"setWeaponTarget", SetWeaponTarget},
-        {"getWeaponTarget", GetWeaponTarget},
+        {"fireWeapon", ArgumentParserWarn<false, FireWeapon>},
+        {"setWeaponState", ArgumentParserWarn<false, SetWeaponState>},
+        {"getWeaponState", ArgumentParserWarn<false, GetWeaponState>},
+        {"setWeaponTarget", ArgumentParserWarn<false, SetWeaponTarget>},
+        {"getWeaponTarget", ArgumentParserWarn<false, GetWeaponTarget>},
         // {"setWeaponOwner", SetWeaponOwner},
-        {"getWeaponOwner", GetWeaponOwner},
-        {"setWeaponFlags", SetWeaponFlags},
-        {"getWeaponFlags", GetWeaponFlags},
-        {"setWeaponFiringRate", SetWeaponFiringRate},
-        {"getWeaponFiringRate", GetWeaponFiringRate},
-        {"resetWeaponFiringRate", ResetWeaponFiringRate},
-        {"getWeaponAmmo", GetWeaponAmmo},
-        {"getWeaponClipAmmo", GetWeaponClipAmmo},
-        {"setWeaponAmmo", SetWeaponAmmo},
-        {"setWeaponClipAmmo", SetWeaponClipAmmo},
+        {"getWeaponOwner", ArgumentParserWarn<false, GetWeaponOwner>},
+        {"setWeaponFlags", ArgumentParserWarn<false, SetWeaponFlags>},
+        {"getWeaponFlags", ArgumentParserWarn<false, GetWeaponFlags>},
+        {"setWeaponFiringRate", ArgumentParserWarn<false, SetWeaponFiringRate>},
+        {"getWeaponFiringRate", ArgumentParserWarn<false, GetWeaponFiringRate>},
+        {"resetWeaponFiringRate", ArgumentParserWarn<false, ResetWeaponFiringRate>},
+        {"getWeaponAmmo", ArgumentParserWarn<false, GetWeaponAmmo>},
+        {"getWeaponClipAmmo", ArgumentParserWarn<false, GetWeaponClipAmmo>},
+        {"setWeaponAmmo", ArgumentParserWarn<false, SetWeaponAmmo>},
+        {"setWeaponClipAmmo", ArgumentParserWarn<false, SetWeaponClipAmmo>},
         {"setWeaponRenderEnabled", ArgumentParser<SetWeaponRenderEnabled>},
         {"isWeaponRenderEnabled", ArgumentParser<IsWeaponRenderEnabled>}};
 
@@ -73,7 +88,7 @@ void CLuaWeaponDefs::AddClass(lua_State* luaVM)
     lua_classfunction(luaVM, "getAmmo", "getWeaponAmmo");
     lua_classfunction(luaVM, "getClipAmmo", "getWeaponClipAmmo");
 
-    lua_classvariable(luaVM, "target", NULL, "getWeaponTarget");
+    lua_classvariable(luaVM, "target", nullptr, "getWeaponTarget");
     lua_classvariable(luaVM, "firingRate", "setWeaponFiringRate", "getWeaponFiringRate");
     lua_classvariable(luaVM, "state", "setWeaponState", "getWeaponState");
     lua_classvariable(luaVM, "ammo", "setWeaponAmmo", "getWeaponAmmo");
@@ -82,615 +97,245 @@ void CLuaWeaponDefs::AddClass(lua_State* luaVM)
     lua_registerclass(luaVM, "Weapon", "Element");
 }
 
-int CLuaWeaponDefs::GetWeaponNameFromID(lua_State* luaVM)
+std::variant<std::string, bool> CLuaWeaponDefs::GetWeaponNameFromID(std::uint8_t weaponID)
 {
-    unsigned char    ucID = 0;
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadNumber(ucID);
-
-    if (!argStream.HasErrors())
+    if (weaponID <= 59)
     {
-        SString strBuffer;
-        if (CStaticFunctionDefinitions::GetWeaponNameFromID(ucID, strBuffer))
-        {
-            lua_pushstring(luaVM, strBuffer);
-            return 1;
-        }
+        const char* name = CWeaponNames::GetWeaponName(weaponID);
+        if (name && *name)
+            return std::string(name);
     }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
 
-    lua_pushboolean(luaVM, false);
-    return 1;
+    return false;
 }
 
-int CLuaWeaponDefs::GetSlotFromWeapon(lua_State* luaVM)
+std::variant<std::uint8_t, bool> CLuaWeaponDefs::GetWeaponIDFromName(std::string name)
 {
-    eWeaponType      weaponType;
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadEnumStringOrNumber(weaponType);
+    const unsigned char weaponID = CWeaponNames::GetWeaponID(name.c_str());
+    if (weaponID != 0xFF)
+        return weaponID;
 
-    if (!argStream.HasErrors())
-    {
-        char cSlot = CWeaponNames::GetSlotFromWeapon(weaponType);
-        if (cSlot >= 0)
-            lua_pushnumber(luaVM, cSlot);
-        else
-            lua_pushboolean(luaVM, false);
-        return 1;
-    }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
-
-    lua_pushboolean(luaVM, false);
-    return 1;
+    return false;
 }
 
-int CLuaWeaponDefs::GetWeaponIDFromName(lua_State* luaVM)
+std::variant<int, bool> CLuaWeaponDefs::GetSlotFromWeapon(std::variant<int, std::string> weaponType)
 {
-    SString          strName = "";
-    unsigned char    ucID = 0;
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadString(strName);
-    if (!argStream.HasErrors())
-    {
-        if (CStaticFunctionDefinitions::GetWeaponIDFromName(strName, ucID))
-        {
-            lua_pushnumber(luaVM, ucID);
-            return 1;
-        }
-    }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
+    const eWeaponType type = ParseWeaponType(weaponType);
+    const char        slot = CWeaponNames::GetSlotFromWeapon(type);
+    if (slot >= 0)
+        return static_cast<int>(slot);
 
-    lua_pushboolean(luaVM, false);
-    return 1;
+    return false;
 }
 
-int CLuaWeaponDefs::CreateWeapon(lua_State* luaVM)
+std::variant<CClientWeapon*, bool> CLuaWeaponDefs::CreateWeapon(lua_State* luaVM, std::variant<int, std::string> weaponType, CVector position)
 {
-    CVector          vecPos;
-    eWeaponType      weaponType;
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadEnumStringOrNumber(weaponType);
-    argStream.ReadVector3D(vecPos);
+    const eWeaponType type = ParseWeaponType(weaponType);
+    CResource&        resource = lua_getownerresource(luaVM);
 
-    if (!argStream.HasErrors())
-    {
-        CLuaMain* pLuaMain = m_pLuaManager->GetVirtualMachine(luaVM);
-        if (pLuaMain)
-        {
-            CResource* pResource = pLuaMain->GetResource();
-            if (pResource)
-            {
-                CClientWeapon* pWeapon = CStaticFunctionDefinitions::CreateWeapon(*pResource, weaponType, vecPos);
-                if (pWeapon)
-                {
-                    CElementGroup* pGroup = pResource->GetElementGroup();
-                    if (pGroup)
-                    {
-                        pGroup->Add((CClientEntity*)pWeapon);
-                    }
+    CClientWeapon* weapon = new CClientWeapon(m_pManager, INVALID_ELEMENT_ID, type);
+    weapon->SetPosition(position);
+    weapon->SetParent(resource.GetResourceDynamicEntity());
 
-                    lua_pushelement(luaVM, pWeapon);
-                    return 1;
-                }
-            }
-        }
-    }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
+    if (CElementGroup* elementGroup = resource.GetElementGroup())
+        elementGroup->Add(weapon);
 
-    lua_pushboolean(luaVM, false);
-    return 1;
-}
-int CLuaWeaponDefs::FireWeapon(lua_State* luaVM)
-{
-    CClientWeapon*   pWeapon;
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadUserData(pWeapon);
-
-    if (!argStream.HasErrors())
-    {
-        if (CStaticFunctionDefinitions::FireWeapon(pWeapon))
-        {
-            lua_pushboolean(luaVM, true);
-            return 1;
-        }
-    }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
-
-    lua_pushboolean(luaVM, false);
-    return 1;
+    return weapon;
 }
 
-int CLuaWeaponDefs::SetWeaponProperty(lua_State* luaVM)
+bool CLuaWeaponDefs::SetWeaponProperty(CClientWeapon* weapon, WeaponProperty::Enum weaponProperty, std::variant<CVector, float> value)
 {
-    CClientWeapon*       pWeapon;
-    WeaponProperty::Enum weaponProperty;
-    CScriptArgReader     argStream(luaVM);
-    argStream.ReadUserData(pWeapon);
-    argStream.ReadEnumString(weaponProperty);
-
-    if (!argStream.HasErrors())
+    if (weaponProperty == WeaponProperty::WEAPON_DAMAGE)
     {
-        if (weaponProperty == WeaponProperty::WEAPON_DAMAGE)
-        {
-            short sData = 0;
-            argStream.ReadNumber(sData);
-            if (!argStream.HasErrors())
-            {
-                if (CStaticFunctionDefinitions::SetWeaponProperty(pWeapon, weaponProperty, sData))
-                {
-                    lua_pushboolean(luaVM, true);
-                    return 1;
-                }
-            }
-        }
-        else if (weaponProperty == WeaponProperty::WEAPON_FIRE_ROTATION)
-        {
-            CVector vecRotation;
-            argStream.ReadVector3D(vecRotation);
-            if (!argStream.HasErrors())
-            {
-                if (CStaticFunctionDefinitions::SetWeaponProperty(pWeapon, weaponProperty, vecRotation))
-                {
-                    lua_pushboolean(luaVM, true);
-                    return 1;
-                }
-            }
-        }
-        else
-        {
-            float fData = 0.0f;
-            argStream.ReadNumber(fData);
-            if (!argStream.HasErrors())
-            {
-                if (CStaticFunctionDefinitions::SetWeaponProperty(pWeapon, weaponProperty, fData))
-                {
-                    lua_pushboolean(luaVM, true);
-                    return 1;
-                }
-            }
-        }
-    }
-    if (argStream.HasErrors())
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
+        if (!std::holds_alternative<float>(value))
+            throw std::invalid_argument("Expected number at argument 3");
 
-    lua_pushboolean(luaVM, false);
-    return 1;
+        weapon->GetWeaponStat()->SetDamagePerHit(static_cast<short>(std::get<float>(value)));
+        return true;
+    }
+
+    if (weaponProperty == WeaponProperty::WEAPON_FIRE_ROTATION)
+    {
+        if (!std::holds_alternative<CVector>(value))
+            throw std::invalid_argument("Expected vector3 at argument 3");
+
+        CVector vecRotationRadians = std::get<CVector>(value);
+        ConvertDegreesToRadians(vecRotationRadians);
+        weapon->SetFireRotationNoTarget(vecRotationRadians);
+        return true;
+    }
+
+    if (!std::holds_alternative<float>(value))
+        throw std::invalid_argument("Expected number at argument 3");
+
+    const float fData = std::get<float>(value);
+    if (weaponProperty == WeaponProperty::WEAPON_ACCURACY)
+    {
+        weapon->GetWeaponStat()->SetAccuracy(fData);
+        return true;
+    }
+    if (weaponProperty == WeaponProperty::WEAPON_TARGET_RANGE)
+    {
+        weapon->GetWeaponStat()->SetTargetRange(fData);
+        return true;
+    }
+    if (weaponProperty == WeaponProperty::WEAPON_WEAPON_RANGE)
+    {
+        weapon->GetWeaponStat()->SetWeaponRange(fData);
+        return true;
+    }
+
+    return false;
 }
 
-int CLuaWeaponDefs::SetWeaponState(lua_State* luaVM)
+bool CLuaWeaponDefs::FireWeapon(CClientWeapon* weapon)
 {
-    CClientWeapon*   pWeapon;
-    eWeaponState     weaponState;
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadUserData(pWeapon);
-    argStream.ReadEnumString(weaponState);
-
-    if (!argStream.HasErrors())
-    {
-        if (CStaticFunctionDefinitions::SetWeaponState(pWeapon, weaponState))
-        {
-            lua_pushboolean(luaVM, true);
-            return 1;
-        }
-    }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
-
-    lua_pushboolean(luaVM, false);
-    return 1;
+    weapon->Fire();
+    return true;
 }
 
-int CLuaWeaponDefs::GetWeaponState(lua_State* luaVM)
+bool CLuaWeaponDefs::SetWeaponState(CClientWeapon* weapon, eWeaponState weaponState)
 {
-    CClientWeapon*   pWeapon;
-    eWeaponState     weaponState;
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadUserData(pWeapon);
-
-    if (!argStream.HasErrors())
-    {
-        weaponState = pWeapon->GetWeaponState();
-        SString strValue = EnumToString(weaponState);
-        lua_pushstring(luaVM, strValue);
-        return 1;
-    }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
-
-    lua_pushboolean(luaVM, false);
-    return 1;
+    weapon->SetWeaponState(weaponState);
+    return true;
 }
 
-int CLuaWeaponDefs::SetWeaponTarget(lua_State* luaVM)
+std::string CLuaWeaponDefs::GetWeaponState(CClientWeapon* weapon)
 {
-    CClientWeapon*   pWeapon;
-    CClientEntity*   pTarget;
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadUserData(pWeapon);
-    if (argStream.NextIsUserData())
-    {
-        int targetBone;
-        argStream.ReadUserData(pTarget);
-        argStream.ReadNumber(targetBone, 255);
-        if (!argStream.HasErrors())
-        {
-            if (CStaticFunctionDefinitions::SetWeaponTarget(pWeapon, pTarget, targetBone))
-            {
-                lua_pushboolean(luaVM, true);
-                return 1;
-            }
-        }
-    }
-    else if (argStream.NextIsNumber() || argStream.NextIsUserDataOfType<CLuaVector3D>())
-    {
-        CVector vecTarget;
-        argStream.ReadVector3D(vecTarget);
-        if (!argStream.HasErrors())
-        {
-            if (CStaticFunctionDefinitions::SetWeaponTarget(pWeapon, vecTarget))
-            {
-                lua_pushboolean(luaVM, true);
-                return 1;
-            }
-        }
-    }
-    else if (argStream.NextIsNil())
-    {
-        if (!argStream.HasErrors())
-        {
-            if (CStaticFunctionDefinitions::ClearWeaponTarget(pWeapon))
-            {
-                lua_pushboolean(luaVM, true);
-                return 1;
-            }
-        }
-    }
-    else
-        argStream.SetCustomError("Expected element, number or nil at argument 2");
-
-    if (argStream.HasErrors())
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
-
-    lua_pushboolean(luaVM, false);
-    return 1;
+    return std::string(EnumToString(weapon->GetWeaponState()));
 }
 
-int CLuaWeaponDefs::GetWeaponTarget(lua_State* luaVM)
+bool CLuaWeaponDefs::SetWeaponTarget(CClientWeapon* weapon, std::variant<CClientEntity*, CVector, CLuaArgument> target, std::optional<std::int32_t> targetBone)
 {
-    CClientWeapon*   pWeapon;
-    CClientEntity*   pTarget;
-    CVector          vecTarget;
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadUserData(pWeapon);
-    if (!argStream.HasErrors())
+    if (auto* entityTarget = std::get_if<CClientEntity*>(&target))
     {
-        switch (pWeapon->GetWeaponTargetType())
-        {
-            case TARGET_TYPE_VECTOR:
-                vecTarget = pWeapon->GetWeaponVectorTarget();
-                lua_pushnumber(luaVM, vecTarget.fX);
-                lua_pushnumber(luaVM, vecTarget.fY);
-                lua_pushnumber(luaVM, vecTarget.fZ);
-                return 3;
-            case TARGET_TYPE_ENTITY:
-                pTarget = pWeapon->GetWeaponEntityTarget();
-                lua_pushelement(luaVM, pTarget);
-                return 1;
-            case TARGET_TYPE_FIXED:
-                lua_pushnil(luaVM);
-                return 1;
-        }
+        weapon->SetWeaponTarget(*entityTarget, targetBone.value_or(255));
+        return true;
     }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
 
-    lua_pushboolean(luaVM, false);
-    return 1;
+    if (auto* vectorTarget = std::get_if<CVector>(&target))
+    {
+        weapon->SetWeaponTarget(*vectorTarget);
+        return true;
+    }
+
+    const CLuaArgument& argument = std::get<CLuaArgument>(target);
+    if (argument.GetType() != LUA_TNIL)
+        throw std::invalid_argument("Expected element, number or nil at argument 2");
+
+    weapon->ResetWeaponTarget();
+    return true;
 }
 
-int CLuaWeaponDefs::GetWeaponOwner(lua_State* luaVM)
+std::variant<CLuaMultiReturn<float, float, float>, CClientEntity*> CLuaWeaponDefs::GetWeaponTarget(CClientWeapon* weapon)
 {
-    CClientWeapon*   pWeapon;
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadUserData(pWeapon);
-    if (!argStream.HasErrors())
+    switch (weapon->GetWeaponTargetType())
     {
-        CClientPlayer* pOwner = pWeapon->GetOwner();
-        if (pOwner)
+        case TARGET_TYPE_VECTOR:
         {
-            lua_pushelement(luaVM, pOwner);
-            return 1;
+            CVector vecTarget = weapon->GetWeaponVectorTarget();
+            return CLuaMultiReturn<float, float, float>{vecTarget.fX, vecTarget.fY, vecTarget.fZ};
         }
+        case TARGET_TYPE_ENTITY:
+            return weapon->GetWeaponEntityTarget();
+        case TARGET_TYPE_FIXED:
+            return static_cast<CClientEntity*>(nullptr);
     }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
 
-    lua_pushboolean(luaVM, false);
-    return 1;
+    return static_cast<CClientEntity*>(nullptr);
 }
 
-int CLuaWeaponDefs::SetWeaponOwner(lua_State* luaVM)
+std::variant<CClientEntity*, bool> CLuaWeaponDefs::GetWeaponOwner(CClientWeapon* weapon)
 {
-    CClientWeapon*   pWeapon;
-    CClientPlayer*   pPlayer;
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadUserData(pWeapon);
-    if (argStream.NextIsUserData())
-    {
-        argStream.ReadUserData(pPlayer);
-        if (!argStream.HasErrors())
-        {
-            pWeapon->SetOwner(pPlayer);
+    CClientPlayer* pOwner = weapon->GetOwner();
+    if (pOwner)
+        return static_cast<CClientEntity*>(pOwner);
 
-            lua_pushboolean(luaVM, true);
-            return 1;
-        }
-    }
-    else if (argStream.NextIsNil())
-    {
-        if (!argStream.HasErrors())
-        {
-            pWeapon->SetOwner(NULL);
-
-            lua_pushboolean(luaVM, true);
-            return 1;
-        }
-    }
-    if (argStream.HasErrors())
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
-
-    lua_pushnil(luaVM);
-    return 1;
+    return false;
 }
 
-int CLuaWeaponDefs::SetWeaponFlags(lua_State* luaVM)
+bool CLuaWeaponDefs::SetWeaponOwner(CClientWeapon* weapon, std::optional<CClientPlayer*> player)
 {
-    CClientWeapon*    pWeapon = NULL;
+    weapon->SetOwner(player.value_or(nullptr));
+    return true;
+}
+
+bool CLuaWeaponDefs::SetWeaponFlags(CClientWeapon* weapon, eWeaponFlags flag, bool flagValue, std::optional<bool> checkCarTires,
+                                    std::optional<bool> checkDummies, std::optional<bool> checkObjects, std::optional<bool> checkPeds,
+                                    std::optional<bool> checkVehicles, std::optional<bool> seeThroughStuff, std::optional<bool> shootThroughStuff)
+{
+    if (flag != WEAPONFLAGS_FLAGS)
+        return weapon->SetFlags(flag, flagValue);
+
+    if (!checkCarTires || !checkDummies || !checkObjects || !checkPeds || !checkVehicles || !seeThroughStuff || !shootThroughStuff)
+        throw std::invalid_argument("Expected boolean");
+
     SLineOfSightFlags flags;
-    eWeaponFlags      flag;
-    CScriptArgReader  argStream(luaVM);
-    argStream.ReadUserData(pWeapon);
-    argStream.ReadEnumString(flag);
-    if (!argStream.HasErrors())
-    {
-        if (flag != WEAPONFLAGS_FLAGS)
-        {
-            bool bData;
-            argStream.ReadBool(bData);
-            if (CStaticFunctionDefinitions::SetWeaponFlags(pWeapon, flag, bData))
-            {
-                lua_pushboolean(luaVM, true);
-                return 1;
-            }
-        }
-        else
-        {
-            argStream.ReadBool(flags.bCheckBuildings);
-            argStream.ReadBool(flags.bCheckCarTires);
-            argStream.ReadBool(flags.bCheckDummies);
-            argStream.ReadBool(flags.bCheckObjects);
-            argStream.ReadBool(flags.bCheckPeds);
-            argStream.ReadBool(flags.bCheckVehicles);
-            argStream.ReadBool(flags.bSeeThroughStuff);
-            argStream.ReadBool(flags.bShootThroughStuff);
-            if (!argStream.HasErrors())
-            {
-                if (CStaticFunctionDefinitions::SetWeaponFlags(pWeapon, flags))
-                {
-                    lua_pushboolean(luaVM, true);
-                    return 1;
-                }
-            }
-        }
-    }
-    if (argStream.HasErrors())
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
-
-    lua_pushboolean(luaVM, false);
-    return 1;
+    flags.bCheckBuildings = flagValue;
+    flags.bCheckCarTires = *checkCarTires;
+    flags.bCheckDummies = *checkDummies;
+    flags.bCheckObjects = *checkObjects;
+    flags.bCheckPeds = *checkPeds;
+    flags.bCheckVehicles = *checkVehicles;
+    flags.bSeeThroughStuff = *seeThroughStuff;
+    flags.bShootThroughStuff = *shootThroughStuff;
+    return weapon->SetFlags(flags);
 }
 
-int CLuaWeaponDefs::GetWeaponFlags(lua_State* luaVM)
+std::variant<bool, CLuaMultiReturn<bool, bool, bool, bool, bool, bool, bool, bool>> CLuaWeaponDefs::GetWeaponFlags(CClientWeapon* weapon, eWeaponFlags flag)
 {
-    CClientWeapon*    pWeapon = NULL;
+    if (flag != WEAPONFLAGS_FLAGS)
+    {
+        bool bData = false;
+        return weapon->GetFlags(flag, bData) ? bData : false;
+    }
+
     SLineOfSightFlags flags;
-    eWeaponFlags      flag;
-    bool              bData;
-    CScriptArgReader  argStream(luaVM);
-    argStream.ReadUserData(pWeapon);
-    argStream.ReadEnumString(flag);
-    if (!argStream.HasErrors())
-    {
-        if (flag != WEAPONFLAGS_FLAGS)
-        {
-            if (CStaticFunctionDefinitions::GetWeaponFlags(pWeapon, flag, bData))
-            {
-                lua_pushboolean(luaVM, bData);
-                return 1;
-            }
-        }
-        else
-        {
-            if (CStaticFunctionDefinitions::GetWeaponFlags(pWeapon, flags))
-            {
-                lua_pushboolean(luaVM, flags.bCheckBuildings);
-                lua_pushboolean(luaVM, flags.bCheckCarTires);
-                lua_pushboolean(luaVM, flags.bCheckDummies);
-                lua_pushboolean(luaVM, flags.bCheckObjects);
-                lua_pushboolean(luaVM, flags.bCheckPeds);
-                lua_pushboolean(luaVM, flags.bCheckVehicles);
-                lua_pushboolean(luaVM, flags.bSeeThroughStuff);
-                lua_pushboolean(luaVM, flags.bShootThroughStuff);
-                return 8;
-            }
-        }
-    }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
+    if (!weapon->GetFlags(flags))
+        return false;
 
-    lua_pushboolean(luaVM, false);
-    return 1;
+    return CLuaMultiReturn<bool, bool, bool, bool, bool, bool, bool, bool>{flags.bCheckBuildings,  flags.bCheckCarTires,    flags.bCheckDummies,
+                                                                           flags.bCheckObjects,    flags.bCheckPeds,        flags.bCheckVehicles,
+                                                                           flags.bSeeThroughStuff, flags.bShootThroughStuff};
 }
 
-int CLuaWeaponDefs::SetWeaponFiringRate(lua_State* luaVM)
+bool CLuaWeaponDefs::SetWeaponFiringRate(CClientWeapon* weapon, std::int32_t firingRate)
 {
-    CClientWeapon*   pWeapon = NULL;
-    int              iFiringRate = 0;
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadUserData(pWeapon);
-    argStream.ReadNumber(iFiringRate);
-
-    if (!argStream.HasErrors())
-    {
-        if (CStaticFunctionDefinitions::SetWeaponFiringRate(pWeapon, iFiringRate))
-        {
-            lua_pushboolean(luaVM, true);
-            return 1;
-        }
-    }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
-
-    lua_pushboolean(luaVM, false);
-    return 1;
+    weapon->SetWeaponFireTime(firingRate);
+    return true;
 }
 
-int CLuaWeaponDefs::GetWeaponFiringRate(lua_State* luaVM)
+int CLuaWeaponDefs::GetWeaponFiringRate(CClientWeapon* weapon)
 {
-    CClientWeapon*   pWeapon = NULL;
-    int              iFiringRate = 0;
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadUserData(pWeapon);
-
-    if (!argStream.HasErrors())
-    {
-        if (CStaticFunctionDefinitions::GetWeaponFiringRate(pWeapon, iFiringRate))
-        {
-            lua_pushnumber(luaVM, iFiringRate);
-            return 1;
-        }
-    }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
-
-    lua_pushboolean(luaVM, false);
-    return 1;
+    return weapon->GetWeaponFireTime();
 }
 
-int CLuaWeaponDefs::ResetWeaponFiringRate(lua_State* luaVM)
+bool CLuaWeaponDefs::ResetWeaponFiringRate(CClientWeapon* weapon)
 {
-    CClientWeapon*   pWeapon = NULL;
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadUserData(pWeapon);
-
-    if (!argStream.HasErrors())
-    {
-        if (CStaticFunctionDefinitions::ResetWeaponFiringRate(pWeapon))
-        {
-            lua_pushboolean(luaVM, true);
-            return 1;
-        }
-    }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
-
-    lua_pushboolean(luaVM, false);
-    return 1;
+    weapon->ResetWeaponFireTime();
+    return true;
 }
 
-int CLuaWeaponDefs::GetWeaponClipAmmo(lua_State* luaVM)
+int CLuaWeaponDefs::GetWeaponAmmo(CClientWeapon* weapon)
 {
-    CClientWeapon*   pWeapon = NULL;
-    int              iClipAmmo = 0;
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadUserData(pWeapon);
-
-    if (!argStream.HasErrors())
-    {
-        if (CStaticFunctionDefinitions::GetWeaponClipAmmo(pWeapon, iClipAmmo))
-        {
-            lua_pushnumber(luaVM, iClipAmmo);
-            return 1;
-        }
-    }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
-
-    lua_pushboolean(luaVM, false);
-    return 1;
+    return weapon->GetAmmo();
 }
 
-int CLuaWeaponDefs::GetWeaponAmmo(lua_State* luaVM)
+int CLuaWeaponDefs::GetWeaponClipAmmo(CClientWeapon* weapon)
 {
-    CClientWeapon*   pWeapon = NULL;
-    int              iAmmo = 0;
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadUserData(pWeapon);
-
-    if (!argStream.HasErrors())
-    {
-        if (CStaticFunctionDefinitions::GetWeaponAmmo(pWeapon, iAmmo))
-        {
-            lua_pushnumber(luaVM, iAmmo);
-            return 1;
-        }
-    }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
-
-    lua_pushboolean(luaVM, false);
-    return 1;
+    return weapon->GetClipAmmo();
 }
 
-int CLuaWeaponDefs::SetWeaponAmmo(lua_State* luaVM)
+bool CLuaWeaponDefs::SetWeaponAmmo(CClientWeapon* weapon, std::int32_t ammo)
 {
-    CClientWeapon*   pWeapon = NULL;
-    int              iAmmo = 0;
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadUserData(pWeapon);
-    argStream.ReadNumber(iAmmo);
-
-    if (!argStream.HasErrors())
-    {
-        if (CStaticFunctionDefinitions::SetWeaponAmmo(pWeapon, iAmmo))
-        {
-            lua_pushboolean(luaVM, true);
-            return 1;
-        }
-    }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
-
-    lua_pushboolean(luaVM, false);
-    return 1;
+    weapon->SetAmmo(ammo);
+    return true;
 }
 
-int CLuaWeaponDefs::SetWeaponClipAmmo(lua_State* luaVM)
+bool CLuaWeaponDefs::SetWeaponClipAmmo(CClientWeapon* weapon, std::int32_t clipAmmo)
 {
-    CClientWeapon*   pWeapon = NULL;
-    int              iAmmo = 0;
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadUserData(pWeapon);
-    argStream.ReadNumber(iAmmo);
-
-    if (!argStream.HasErrors())
-    {
-        if (CStaticFunctionDefinitions::SetWeaponClipAmmo(pWeapon, iAmmo))
-        {
-            lua_pushboolean(luaVM, true);
-            return 1;
-        }
-    }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
-
-    lua_pushboolean(luaVM, false);
-    return 1;
+    weapon->SetClipAmmo(clipAmmo);
+    return true;
 }
 
 std::variant<float, int, bool, CLuaMultiReturn<float, float, float>> CLuaWeaponDefs::GetWeaponProperty(lua_State*                                     luaVM,
