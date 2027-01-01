@@ -18,12 +18,13 @@ public:
     static void LoadFunctions();
     static void AddClass(lua_State* luaVM);
 
-    LUA_DECLARE(CreatePickup);
+    static std::variant<CClientPickup*, bool> CreatePickup(lua_State* luaVM, CVector position, std::uint8_t type, double value,
+                                                           std::optional<std::uint32_t> respawnInterval, std::optional<double> ammo);
 
-    LUA_DECLARE(GetPickupType);
-    LUA_DECLARE(GetPickupWeapon);
-    LUA_DECLARE(GetPickupAmount);
-    LUA_DECLARE(GetPickupAmmo);
+    static auto GetPickupType(CClientPickup* pickup) noexcept;
+    static auto GetPickupWeapon(CClientPickup* pickup) noexcept;
+    static auto GetPickupAmount(CClientPickup* pickup) noexcept;
+    static auto GetPickupAmmo(CClientPickup* pickup) noexcept;
 
-    LUA_DECLARE(SetPickupType);
+    static bool SetPickupType(CClientEntity* entity, std::uint8_t type, double value, std::optional<double> ammo);
 };
