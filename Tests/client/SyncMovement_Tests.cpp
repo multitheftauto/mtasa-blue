@@ -127,10 +127,8 @@ TEST(SRotationDegreesSync, RoundTrip_Quantized)
     EXPECT_NEAR(270.0f, out.data.vecRotation.fZ, 0.01f);
 }
 
-// Negative rotation: SRotationDegreesSync casts to unsigned short, so
-// negative inputs wrap around. For example, -10 degrees → unsigned short
-// wraps to a large value, which reads back as ~360 + (-10 * 65536/360)
-// mapped to [0, 360). This is the expected behavior for the sync struct.
+// Negative rotation: SRotationDegreesSync converts through int to unsigned
+// short, so negative inputs wrap around into [0, 360) on every architecture.
 TEST(SRotationDegreesSync, RoundTrip_NegativeInput)
 {
     MockBitStream        bs;
@@ -142,11 +140,27 @@ TEST(SRotationDegreesSync, RoundTrip_NegativeInput)
     bs.ResetReadPointer();
     SRotationDegreesSync out(false);
     EXPECT_TRUE(out.Read(bs));
-    // Negative values wrap into [0, 360) range due to unsigned short cast.
-    // -10° → cast to unsigned short → wraps → reads back as ~350°
+    // -10° wraps and reads back as ~350°
     EXPECT_NEAR(350.0f, out.data.vecRotation.fX, 0.01f);
     EXPECT_NEAR(270.0f, out.data.vecRotation.fY, 0.01f);
     EXPECT_NEAR(180.0f, out.data.vecRotation.fZ, 0.01f);
+}
+
+// Negative radians must wrap into [0, 2*PI) the same way negative degrees do.
+TEST(SRotationRadiansSync, RoundTrip_NegativeInput)
+{
+    MockBitStream        bs;
+    SRotationRadiansSync sync(false);
+    sync.data.vecRotation.fX = -1.0f;
+    sync.data.vecRotation.fY = -3.0f;
+    sync.data.vecRotation.fZ = -5.0f;
+    sync.Write(bs);
+    bs.ResetReadPointer();
+    SRotationRadiansSync out(false);
+    EXPECT_TRUE(out.Read(bs));
+    EXPECT_NEAR(5.283185f, out.data.vecRotation.fX, 0.001f);
+    EXPECT_NEAR(3.283185f, out.data.vecRotation.fY, 0.001f);
+    EXPECT_NEAR(1.283185f, out.data.vecRotation.fZ, 0.001f);
 }
 
 // Degrees (float): raw 32-bit floats, no precision loss.
