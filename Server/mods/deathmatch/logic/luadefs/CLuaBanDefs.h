@@ -3,15 +3,16 @@
  *  PROJECT:     Multi Theft Auto v1.x
  *  LICENSE:     See LICENSE in the top level directory
  *  FILE:        mods/deathmatch/logic/luadefs/CLuaBanDefs.h
- *  PURPOSE:     Lua function definitions class
+ *  PURPOSE:     Lua ban function definitions class
  *
  *  Multi Theft Auto is available from https://www.multitheftauto.com/
  *
  *****************************************************************************/
 
 #pragma once
-
 #include "CLuaDefs.h"
+
+class CBan;
 
 class CLuaBanDefs : public CLuaDefs
 {
@@ -19,24 +20,27 @@ public:
     static void LoadFunctions();
     static void AddClass(lua_State* luaVM);
 
-    LUA_DECLARE(AddBan);
-    LUA_DECLARE(RemoveBan);
+    static std::variant<CBan*, bool> AddBan(std::optional<std::string> ip, std::optional<std::string> username, std::optional<std::string> serial,
+                                            std::optional<std::variant<CElement*, std::string>> responsible, std::optional<std::string> reason,
+                                            std::optional<std::variant<time_t, std::string>> unbanTime);
+    static bool                      RemoveBan(CBan* ban, std::optional<CElement*> responsible);
 
-    LUA_DECLARE(GetBans);
-    LUA_DECLARE(ReloadBanList);
+    static std::vector<CBan*> GetBans();
+    static bool               ReloadBanList(lua_State* luaVM);
 
-    LUA_DECLARE(GetBanIP);
-    LUA_DECLARE(GetBanSerial);
-    LUA_DECLARE(GetBanUsername);
-    LUA_DECLARE(GetBanNick);
-    LUA_DECLARE(GetBanTime);
-    LUA_DECLARE(GetUnbanTime);
-    LUA_DECLARE(GetBanReason);
-    LUA_DECLARE(GetBanAdmin);
+    static std::variant<std::string, bool> GetBanIP(CBan* ban);
+    static std::variant<std::string, bool> GetBanSerial(CBan* ban);
+    static std::variant<std::string, bool> GetBanUsername(CBan* ban);
+    static std::variant<std::string, bool> GetBanNick(CBan* ban);
+    static double                          GetBanTime(CBan* ban) noexcept;
+    static double                          GetUnbanTime(CBan* ban) noexcept;
+    static std::variant<std::string, bool> GetBanReason(CBan* ban);
+    static std::variant<std::string, bool> GetBanAdmin(CBan* ban);
 
-    LUA_DECLARE(SetUnbanTime);
-    LUA_DECLARE(SetBanReason);
-    LUA_DECLARE(SetBanAdmin);
-    LUA_DECLARE(SetBanNick);
-    LUA_DECLARE(IsBan);
+    static bool SetUnbanTime(CBan* ban, time_t unbanTime);
+    static bool SetBanReason(CBan* ban, std::string reason);
+    static bool SetBanAdmin(CBan* ban, std::string adminName);
+    static bool SetBanNick(CBan* ban, std::string nick);
+
+    static bool IsBan(CBan* ban) noexcept;
 };

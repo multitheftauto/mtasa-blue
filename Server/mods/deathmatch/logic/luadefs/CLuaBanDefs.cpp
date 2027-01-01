@@ -3,7 +3,7 @@
  *  PROJECT:     Multi Theft Auto v1.x
  *  LICENSE:     See LICENSE in the top level directory
  *  FILE:        mods/deathmatch/logic/luadefs/CLuaBanDefs.cpp
- *  PURPOSE:     Lua function definitions class
+ *  PURPOSE:     Lua ban function definitions class
  *
  *  Multi Theft Auto is available from https://www.multitheftauto.com/
  *
@@ -12,32 +12,34 @@
 #include "StdInc.h"
 #include "CLuaBanDefs.h"
 #include "CBan.h"
-#include "CStaticFunctionDefinitions.h"
-#include "CScriptArgReader.h"
+#include "CGame.h"
+#include "CBanManager.h"
+#include "packets/CPlayerDisconnectedPacket.h"
+#include "lua/CLuaFunctionParser.h"
 
 void CLuaBanDefs::LoadFunctions()
 {
     constexpr static const std::pair<const char*, lua_CFunction> functions[]{
-        {"addBan", AddBan},
-        {"removeBan", RemoveBan},
+        {"addBan", ArgumentParserWarn<false, AddBan>},
+        {"removeBan", ArgumentParserWarn<false, RemoveBan>},
 
-        {"getBans", GetBans},
-        {"reloadBans", ReloadBanList},
+        {"getBans", ArgumentParserWarn<false, GetBans>},
+        {"reloadBans", ArgumentParserWarn<false, ReloadBanList>},
 
-        {"getBanIP", GetBanIP},
-        {"getBanSerial", GetBanSerial},
-        {"getBanUsername", GetBanUsername},
-        {"getBanNick", GetBanNick},
-        {"getBanTime", GetBanTime},
-        {"getUnbanTime", GetUnbanTime},
-        {"getBanReason", GetBanReason},
-        {"getBanAdmin", GetBanAdmin},
+        {"getBanIP", ArgumentParserWarn<false, GetBanIP>},
+        {"getBanSerial", ArgumentParserWarn<false, GetBanSerial>},
+        {"getBanUsername", ArgumentParserWarn<false, GetBanUsername>},
+        {"getBanNick", ArgumentParserWarn<false, GetBanNick>},
+        {"getBanTime", ArgumentParserWarn<false, GetBanTime>},
+        {"getUnbanTime", ArgumentParserWarn<false, GetUnbanTime>},
+        {"getBanReason", ArgumentParserWarn<false, GetBanReason>},
+        {"getBanAdmin", ArgumentParserWarn<false, GetBanAdmin>},
 
-        {"setUnbanTime", SetUnbanTime},
-        {"setBanReason", SetBanReason},
-        {"setBanAdmin", SetBanAdmin},
-        {"setBanNick", SetBanNick},
-        {"isBan", IsBan},
+        {"setUnbanTime", ArgumentParserWarn<false, SetUnbanTime>},
+        {"setBanReason", ArgumentParserWarn<false, SetBanReason>},
+        {"setBanAdmin", ArgumentParserWarn<false, SetBanAdmin>},
+        {"setBanNick", ArgumentParserWarn<false, SetBanNick>},
+        {"isBan", ArgumentParserWarn<false, IsBan>},
     };
 
     // Add functions
@@ -68,9 +70,9 @@ void CLuaBanDefs::AddClass(lua_State* luaVM)
     lua_classfunction(luaVM, "setAdmin", "setBanAdmin");
 
     lua_classvariable(luaVM, "admin", "setBanAdmin", "getBanAdmin");
-    lua_classvariable(luaVM, "ip", NULL, "getBanIP");
-    lua_classvariable(luaVM, "serial", NULL, "getBanSerial");
-    lua_classvariable(luaVM, "time", NULL, "getBanTime");
+    lua_classvariable(luaVM, "ip", nullptr, "getBanIP");
+    lua_classvariable(luaVM, "serial", nullptr, "getBanSerial");
+    lua_classvariable(luaVM, "time", nullptr, "getBanTime");
     lua_classvariable(luaVM, "unbanTime", "setUnbanTime", "getUnbanTime");
     lua_classvariable(luaVM, "reason", "setBanReason", "getBanReason");
     lua_classvariable(luaVM, "nick", "setBanNick", "getBanNick");
@@ -78,416 +80,341 @@ void CLuaBanDefs::AddClass(lua_State* luaVM)
     // Alias for backwards compatibility
     // TODO(qaisjp): it appears this was always documented as ".ip", so perhaps
     // nobody is using this attribute. Consider doing some metrics in the future to find out.
-    lua_classvariable(luaVM, "IP", NULL, "getBanIP");
+    lua_classvariable(luaVM, "IP", nullptr, "getBanIP");
 
     lua_registerclass(luaVM, "Ban");
 }
 
-int CLuaBanDefs::AddBan(lua_State* luaVM)
+std::variant<CBan*, bool> CLuaBanDefs::AddBan(std::optional<std::string> ip, std::optional<std::string> username, std::optional<std::string> serial,
+                                              std::optional<std::variant<CElement*, std::string>> responsible, std::optional<std::string> reason,
+                                              std::optional<std::variant<time_t, std::string>> unbanTime)
 {
-    //  ban addBan ( [ string IP, string Username, string Serial, player responsibleElement, string reason, int seconds = 0 ] )
-    SString  strIP = "";
-    SString  strUsername = "";
-    SString  strSerial = "";
+    CPlayer* pResponsible = nullptr;
     SString  strResponsible = "Console";
-    CPlayer* pResponsible = NULL;
-    SString  strReason = "";
-    time_t   tUnban;
 
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadString(strIP, "");
-    argStream.ReadString(strUsername, "");
-    argStream.ReadString(strSerial, "");
-    if (argStream.NextIsUserData())
+    if (responsible.has_value())
     {
-        CElement* pResponsibleElement;
-        argStream.ReadUserData(pResponsibleElement);
-        if ((pResponsible = dynamic_cast<CPlayer*>(pResponsibleElement)))
-            strResponsible = pResponsible->GetNick();
+        if (auto* responsibleElement = std::get_if<CElement*>(&*responsible))
+        {
+            pResponsible = dynamic_cast<CPlayer*>(*responsibleElement);
+            if (pResponsible)
+                strResponsible = pResponsible->GetNick();
+        }
+        else
+        {
+            strResponsible = std::get<std::string>(*responsible).c_str();
+        }
     }
-    else
-        argStream.ReadString(strResponsible, "Console");
 
-    argStream.ReadString(strReason, "");
-
-    if (argStream.NextIsString())
+    time_t tUnban = 0;
+    if (unbanTime.has_value())
     {
-        SString strTime;
-        argStream.ReadString(strTime);
-        tUnban = atoi(strTime);
+        if (auto* timeString = std::get_if<std::string>(&*unbanTime))
+            tUnban = atoi(timeString->c_str());
+        else
+            tUnban = std::get<time_t>(*unbanTime);
     }
-    else if (argStream.NextIsNumber())
-        argStream.ReadNumber(tUnban);
-    else
-        tUnban = 0;
 
     if (tUnban > 0)
         tUnban += time(NULL);
 
-    if (!argStream.HasErrors())
+    SString strIP = ip.value_or("").c_str();
+    SString strUsername = username.value_or("").c_str();
+    SString strSerial = serial.value_or("").c_str();
+    SString strReason = reason.value_or("").c_str();
+
+    // Check if the IP, username or serial are specified
+    const bool bIPSpecified = strIP.length() > 0;
+    const bool bUsernameSpecified = strUsername.length() > 0;
+    const bool bSerialSpecified = strSerial.length() == 32;
+
+    // Crop the responsible string if too long
+    if (strResponsible.length() > MAX_BAN_RESPONSIBLE_LENGTH)
+        strResponsible = strResponsible.substr(0, MAX_BAN_RESPONSIBLE_LENGTH - 3) + "...";
+
+    CBanManager* pBanManager = g_pGame->GetBanManager();
+    CBan*        pBan = nullptr;
+
+    // Got an IP?
+    if (bIPSpecified && !pBanManager->IsSpecificallyBanned(strIP))
     {
-        CBan* pBan = NULL;
-        if ((pBan = CStaticFunctionDefinitions::AddBan(strIP, strUsername, strSerial, pResponsible, strResponsible, strReason, tUnban)))
-        {
-            lua_pushban(luaVM, pBan);
-            return 1;
-        }
+        pBan = pBanManager->AddBan(strIP, strResponsible, strReason, tUnban);
+    }
+    // If not IP provided make sure a username or serial are there
+    else if (bSerialSpecified && !pBanManager->IsSerialBanned(strSerial))
+    {
+        pBan = pBanManager->AddBan(strResponsible, strReason, tUnban);
+    }
+
+    if (!pBan)
+        return false;
+
+    // Initialize the details value
+    SString strDetails;
+
+    // Check if there's a reason
+    size_t sizeReason = strReason.length();
+    if (sizeReason >= MIN_BAN_REASON_LENGTH)
+    {
+        // If it's too long, crop it
+        if (sizeReason > MAX_BAN_REASON_LENGTH)
+            strReason = strReason.substr(0, MAX_BAN_REASON_LENGTH - 3) + "...";
+
+        // Add reason to the details
+        strDetails += " (" + strReason + ")";
+    }
+
+    // Check if there's a duration
+    SString strDurationDesc = pBan->GetDurationDesc();
+    if (strDurationDesc.length())
+    {
+        // Add duration to the details
+        strDetails += " (" + strDurationDesc + ")";
+    }
+
+    // Format the responsible element and the reason/duration into the message string
+    SString strMessage("%s%s", strResponsible.c_str(), strDetails.c_str());
+
+    // Limit overall length of message
+    if (strMessage.length() > 255)
+        strMessage = strMessage.substr(0, 255);
+
+    // Set the account or serial if either one is set to be banned
+    if (bSerialSpecified)
+        pBan->SetSerial(strSerial);
+
+    // Check if we passed a responsible player
+    if (pResponsible)
+    {
+        // Call the event with the responsible player as the source
+        CLuaArguments Arguments;
+        Arguments.PushBan(pBan);
+        pResponsible->CallEvent("onBan", Arguments);
     }
     else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
-
-    lua_pushboolean(luaVM, false);
-    return 1;
-}
-
-int CLuaBanDefs::RemoveBan(lua_State* luaVM)
-{
-    CBan*    pBan;
-    CPlayer* pResponsible = NULL;
-
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadUserData(pBan);
-
-    if (argStream.NextIsUserData())
     {
-        CElement* pResponsibleElement;
-        argStream.ReadUserData(pResponsibleElement);
-        pResponsible = dynamic_cast<CPlayer*>(pResponsibleElement);
+        // Call the event with the root element as the source
+        CLuaArguments Arguments;
+        Arguments.PushBan(pBan);
+        m_pRootElement->CallEvent("onBan", Arguments);
     }
 
-    if (!argStream.HasErrors())
+    // Check if script removed the ban
+    if (pBan->IsBeingDeleted())
+        return false;
+
+    // Log
+    if (bIPSpecified)
+        CLogger::LogPrintf("BAN: %s was banned by %s%s\n", strIP.c_str(), strResponsible.c_str(), strDetails.c_str());
+    else if (bUsernameSpecified)
+        CLogger::LogPrintf("BAN: %s was banned by %s%s\n", strUsername.c_str(), strResponsible.c_str(), strDetails.c_str());
+    else
+        CLogger::LogPrintf("BAN: Serial ban was added by %s%s\n", strResponsible.c_str(), strDetails.c_str());
+
+    // Initialize a variable to indicate whether the ban's nick has been set
+    bool bNickSet = false;
+
+    // Loop through players to see if we should kick anyone
+    for (auto iter = m_pPlayerManager->IterBegin(); iter != m_pPlayerManager->IterEnd(); iter++)
     {
-        if (CStaticFunctionDefinitions::RemoveBan(pBan, pResponsible))
+        CPlayer* const pPlayer = *iter;
+
+        // Default to not banning; if the IP, serial and username don't match, we don't want to kick the guy out
+        bool bBan = false;
+
+        // Check if the player's IP matches the specified one, if specified
+        if (bIPSpecified)
         {
-            lua_pushboolean(luaVM, true);
-            return 1;
+            bBan = (strIP == pPlayer->GetSourceIP());
+        }
+
+        // Check if the player's serial matches the specified one, if specified, and he wasn't banned over IP or username yet
+        if (!bBan && bSerialSpecified)
+        {
+            const std::string& strPlayerSerial = pPlayer->GetSerial();
+            bBan = stricmp(strPlayerSerial.c_str(), strSerial.c_str()) == 0;
+        }
+
+        // If either the IP, serial or username matched
+        if (bBan)
+        {
+            // Set the nick of the ban if this hasn't been done yet
+            if (!bNickSet)
+            {
+                pBan->SetNick(pPlayer->GetNick());
+                bNickSet = true;
+            }
+
+            // Call the event
+            CLuaArguments Arguments;
+            Arguments.PushBan(pBan);
+
+            if (pResponsible)
+                Arguments.PushElement(pResponsible);
+
+            // A script can call kickPlayer in the onPlayerBan event, which would
+            // show him the 'kicked' message instead of our 'banned' message.
+            const bool bLeavingServer = pPlayer->IsLeavingServer();
+            pPlayer->SetLeavingServer(true);
+            pPlayer->CallEvent("onPlayerBan", Arguments);
+            pPlayer->SetLeavingServer(bLeavingServer);
+
+            // Check if script removed the ban
+            if (pBan->IsBeingDeleted())
+                return false;
+
+            // Tell the player that was banned why. QuitPlayer will delete the player.
+            if (!pPlayer->IsLeavingServer())
+            {
+                time_t                    Duration = pBan->GetBanTimeRemaining();
+                CPlayerDisconnectedPacket Packet(CPlayerDisconnectedPacket::BAN, Duration, strMessage.c_str());
+                pPlayer->Send(Packet);
+                g_pGame->QuitPlayer(**iter, CClient::QUIT_BAN, false, strReason.c_str(), strResponsible.c_str());
+            }
         }
     }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
 
-    lua_pushboolean(luaVM, false);
-    return 1;
+    // Save the ban list (at the end of the function so it saves after the nick has been set)
+    pBanManager->SaveBanList();
+
+    // Return the ban
+    return pBan;
 }
 
-int CLuaBanDefs::GetBans(lua_State* luaVM)
+bool CLuaBanDefs::RemoveBan(CBan* ban, std::optional<CElement*> responsible)
 {
-    // Grab its lua
-    CLuaMain* pLuaMain = m_pLuaManager->GetVirtualMachine(luaVM);
-    if (pLuaMain)
-    {
-        lua_newtable(luaVM);
+    CPlayer* pResponsible = nullptr;
+    if (responsible.has_value())
+        pResponsible = dynamic_cast<CPlayer*>(*responsible);
 
-        CStaticFunctionDefinitions::GetBans(luaVM);
+    CLuaArguments Arguments;
+    Arguments.PushBan(ban);
+    if (pResponsible)
+        Arguments.PushElement(pResponsible);
+    m_pRootElement->CallEvent("onUnban", Arguments);
 
-        return 1;
-    }
+    // Check if script removed the ban
+    if (ban->IsBeingDeleted())
+        return false;
 
-    lua_pushboolean(luaVM, false);
-    return 1;
+    CLogger::LogPrintf("UNBAN: A ban was removed by %s\n", (pResponsible) ? pResponsible->GetNick() : "Console");
+
+    g_pGame->GetBanManager()->RemoveBan(ban);
+
+    return true;
 }
 
-int CLuaBanDefs::ReloadBanList(lua_State* luaVM)
+std::vector<CBan*> CLuaBanDefs::GetBans()
 {
-    bool bSuccess = CStaticFunctionDefinitions::ReloadBanList();
-    if (!bSuccess)
+    std::vector<CBan*> bans;
+    CBanManager*       pBanManager = g_pGame->GetBanManager();
+    for (auto iter = pBanManager->IterBegin(); iter != pBanManager->IterEnd(); iter++)
+        bans.push_back(*iter);
+
+    return bans;
+}
+
+bool CLuaBanDefs::ReloadBanList(lua_State* luaVM)
+{
+    const bool success = g_pGame->GetBanManager()->ReloadBanList();
+    if (!success)
         m_pScriptDebugging->LogError(luaVM, "%s: Ban List failed to reload, fix any errors and run again", lua_tostring(luaVM, lua_upvalueindex(1)));
-    lua_pushboolean(luaVM, bSuccess);
-    return 1;
+
+    return success;
 }
 
-int CLuaBanDefs::GetBanIP(lua_State* luaVM)
+std::variant<std::string, bool> CLuaBanDefs::GetBanIP(CBan* ban)
 {
-    CBan* pBan;
+    if (ban->GetIP().empty())
+        return false;
 
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadUserData(pBan);
+    return ban->GetIP();
+}
 
-    if (!argStream.HasErrors())
-    {
-        SString strIP;
-        if (CStaticFunctionDefinitions::GetBanIP(pBan, strIP))
-        {
-            lua_pushstring(luaVM, strIP);
-            return 1;
-        }
-    }
+std::variant<std::string, bool> CLuaBanDefs::GetBanSerial(CBan* ban)
+{
+    if (ban->GetSerial().empty())
+        return false;
+
+    return ban->GetSerial();
+}
+
+std::variant<std::string, bool> CLuaBanDefs::GetBanUsername(CBan*)
+{
+    return false;
+}
+
+std::variant<std::string, bool> CLuaBanDefs::GetBanNick(CBan* ban)
+{
+    if (ban->GetNick().empty())
+        return false;
+
+    return ban->GetNick();
+}
+
+double CLuaBanDefs::GetBanTime(CBan* ban) noexcept
+{
+    return static_cast<double>(ban->GetTimeOfBan());
+}
+
+double CLuaBanDefs::GetUnbanTime(CBan* ban) noexcept
+{
+    return static_cast<double>(ban->GetTimeOfUnban());
+}
+
+std::variant<std::string, bool> CLuaBanDefs::GetBanReason(CBan* ban)
+{
+    if (ban->GetReason().empty())
+        return false;
+
+    return ban->GetReason();
+}
+
+std::variant<std::string, bool> CLuaBanDefs::GetBanAdmin(CBan* ban)
+{
+    if (ban->GetBanner().empty())
+        return false;
+
+    return ban->GetBanner();
+}
+
+bool CLuaBanDefs::SetUnbanTime(CBan* ban, time_t unbanTime)
+{
+    ban->SetTimeOfUnban(unbanTime);
+    return true;
+}
+
+bool CLuaBanDefs::SetBanReason(CBan* ban, std::string reason)
+{
+    if (reason.length() > MAX_BAN_REASON_LENGTH)
+        ban->SetReason(reason.substr(0, MAX_BAN_REASON_LENGTH - 3) + "...");
     else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
+        ban->SetReason(reason);
 
-    lua_pushboolean(luaVM, false);
-    return 1;
+    return true;
 }
 
-int CLuaBanDefs::GetBanSerial(lua_State* luaVM)
+bool CLuaBanDefs::SetBanAdmin(CBan* ban, std::string adminName)
 {
-    CBan* pBan;
-
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadUserData(pBan);
-
-    if (!argStream.HasErrors())
-    {
-        SString strSerial;
-        if (CStaticFunctionDefinitions::GetBanSerial(pBan, strSerial))
-        {
-            lua_pushstring(luaVM, strSerial);
-            return 1;
-        }
-    }
+    if (adminName.length() > MAX_BAN_RESPONSIBLE_LENGTH)
+        ban->SetBanner(adminName.substr(0, MAX_BAN_RESPONSIBLE_LENGTH - 3) + "...");
     else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
+        ban->SetBanner(adminName);
 
-    lua_pushboolean(luaVM, false);
-    return 1;
+    return true;
 }
 
-int CLuaBanDefs::GetBanUsername(lua_State* luaVM)
+bool CLuaBanDefs::SetBanNick(CBan* ban, std::string nick)
 {
-    CBan* pBan;
-
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadUserData(pBan);
-
-    if (!argStream.HasErrors())
-    {
-        SString strUser;
-        if (CStaticFunctionDefinitions::GetBanUsername(pBan, strUser))
-        {
-            lua_pushstring(luaVM, strUser);
-            return 1;
-        }
-    }
+    if (nick.length() > MAX_PLAYER_NICK_LENGTH)
+        ban->SetNick(nick.substr(0, MAX_PLAYER_NICK_LENGTH - 3) + "...");
     else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
+        ban->SetNick(nick);
 
-    lua_pushboolean(luaVM, false);
-    return 1;
+    return true;
 }
 
-int CLuaBanDefs::GetBanNick(lua_State* luaVM)
+bool CLuaBanDefs::IsBan(CBan*) noexcept
 {
-    CBan* pBan;
-
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadUserData(pBan);
-
-    if (!argStream.HasErrors())
-    {
-        SString strNick;
-        if (CStaticFunctionDefinitions::GetBanNick(pBan, strNick))
-        {
-            lua_pushstring(luaVM, strNick);
-            return 1;
-        }
-    }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
-
-    lua_pushboolean(luaVM, false);
-    return 1;
-}
-
-int CLuaBanDefs::GetBanTime(lua_State* luaVM)
-{
-    CBan* pBan;
-
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadUserData(pBan);
-
-    if (!argStream.HasErrors())
-    {
-        time_t tTime;
-        if (CStaticFunctionDefinitions::GetBanTime(pBan, tTime))
-        {
-            lua_pushnumber(luaVM, (double)tTime);
-            return 1;
-        }
-    }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
-
-    lua_pushboolean(luaVM, false);
-    return 1;
-}
-
-int CLuaBanDefs::GetUnbanTime(lua_State* luaVM)
-{
-    CBan* pBan;
-
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadUserData(pBan);
-
-    if (!argStream.HasErrors())
-    {
-        time_t tTime;
-        if (CStaticFunctionDefinitions::GetUnbanTime(pBan, tTime))
-        {
-            lua_pushnumber(luaVM, (double)tTime);
-            return 1;
-        }
-    }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
-
-    lua_pushboolean(luaVM, false);
-    return 1;
-}
-
-int CLuaBanDefs::GetBanReason(lua_State* luaVM)
-{
-    CBan* pBan;
-
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadUserData(pBan);
-
-    if (!argStream.HasErrors())
-    {
-        SString strReason;
-        if (CStaticFunctionDefinitions::GetBanReason(pBan, strReason))
-        {
-            lua_pushstring(luaVM, strReason);
-            return 1;
-        }
-    }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
-
-    lua_pushboolean(luaVM, false);
-    return 1;
-}
-
-int CLuaBanDefs::GetBanAdmin(lua_State* luaVM)
-{
-    CBan* pBan;
-
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadUserData(pBan);
-
-    if (!argStream.HasErrors())
-    {
-        SString strAdmin;
-        if (CStaticFunctionDefinitions::GetBanAdmin(pBan, strAdmin))
-        {
-            lua_pushstring(luaVM, strAdmin);
-            return 1;
-        }
-    }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
-
-    lua_pushboolean(luaVM, false);
-    return 1;
-}
-
-int CLuaBanDefs::SetUnbanTime(lua_State* luaVM)
-{
-    CBan*  pBan;
-    time_t tUnbanTime;
-
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadUserData(pBan);
-    argStream.ReadNumber(tUnbanTime);
-
-    if (!argStream.HasErrors())
-    {
-        if (CStaticFunctionDefinitions::SetUnbanTime(pBan, tUnbanTime))
-        {
-            lua_pushboolean(luaVM, true);
-            return 1;
-        }
-    }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
-
-    lua_pushboolean(luaVM, false);
-    return 1;
-}
-
-int CLuaBanDefs::SetBanReason(lua_State* luaVM)
-{
-    CBan*   pBan;
-    SString strReason;
-
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadUserData(pBan);
-    argStream.ReadString(strReason);
-
-    if (!argStream.HasErrors())
-    {
-        if (CStaticFunctionDefinitions::SetBanReason(pBan, strReason))
-        {
-            lua_pushboolean(luaVM, true);
-            return 1;
-        }
-    }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
-
-    lua_pushboolean(luaVM, false);
-    return 1;
-}
-
-int CLuaBanDefs::SetBanAdmin(lua_State* luaVM)
-{
-    CBan*   pBan;
-    SString strAdminName;
-
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadUserData(pBan);
-    argStream.ReadString(strAdminName);
-
-    if (!argStream.HasErrors())
-    {
-        if (CStaticFunctionDefinitions::SetBanAdmin(pBan, strAdminName))
-        {
-            lua_pushboolean(luaVM, true);
-            return 1;
-        }
-    }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
-
-    lua_pushboolean(luaVM, false);
-    return 1;
-}
-
-int CLuaBanDefs::SetBanNick(lua_State* luaVM)
-{
-    CBan*   pBan;
-    SString strNick;
-
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadUserData(pBan);
-    argStream.ReadString(strNick);
-
-    if (!argStream.HasErrors())
-    {
-        if (CStaticFunctionDefinitions::SetBanNick(pBan, strNick))
-        {
-            lua_pushboolean(luaVM, true);
-            return 1;
-        }
-    }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
-
-    lua_pushboolean(luaVM, false);
-    return 1;
-}
-
-int CLuaBanDefs::IsBan(lua_State* luaVM)
-{
-    CBan*            pBan;
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadUserData(pBan);
-
-    if (!argStream.HasErrors())
-    {
-        lua_pushboolean(luaVM, true);
-        return 1;
-    }
-
-    lua_pushboolean(luaVM, false);
-    return 1;
+    return true;
 }
