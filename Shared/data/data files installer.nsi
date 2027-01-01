@@ -149,8 +149,6 @@ Section "Data files" SEC01
 	!else
 		File "${FILES_ROOT}\MTA San Andreas\mta\d3dcompiler_47.dll"
 	!endif
-	File "${FILES_ROOT}\MTA San Andreas\mta\libEGL.dll"
-	File "${FILES_ROOT}\MTA San Andreas\mta\libGLESv2.dll"
 
 	SetOutPath "$INSTDIR\MTA\config"
 	File "${FILES_ROOT}\MTA San Andreas\mta\config\chatboxpresets.xml"

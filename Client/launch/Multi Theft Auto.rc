@@ -15,7 +15,8 @@
 
 #define APSTUDIO_READONLY_SYMBOLS
 
-#include <afxres.h>
+// winres.h comes from the Windows SDK and keeps the build free of the Visual Studio MFC component.
+#include <winres.h>
 
 #undef APSTUDIO_READONLY_SYMBOLS
 
