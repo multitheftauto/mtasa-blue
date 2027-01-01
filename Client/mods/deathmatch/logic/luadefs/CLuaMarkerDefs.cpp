@@ -297,31 +297,37 @@ bool CLuaMarkerDefs::IsCoronaReflectionEnabled(CClientMarker* pMarker)
     return pCorona->IsReflectionEnabled();
 }
 
-bool CLuaMarkerDefs::SetMarkerTargetArrowProperties(CClientMarker* marker, std::optional<std::uint8_t> r, std::optional<std::uint8_t> g,
-                                                    std::optional<std::uint8_t> b, std::optional<std::uint8_t> a, std::optional<float> size)
+static bool ApplyMarkerTargetArrowProperties(CClientEntity* entity, const SColor& color, float size)
 {
-    const float arrowSize = size.value_or(marker->GetSize() * 0.625f);
-
-    if (marker->CountChildren() && marker->IsCallPropagationEnabled())
+    if (entity->CountChildren() && entity->IsCallPropagationEnabled())
     {
-        CElementListSnapshotRef children = marker->GetChildrenListSnapshot();
+        CElementListSnapshotRef children = entity->GetChildrenListSnapshot();
         for (CElementListSnapshot::const_iterator iter = children->begin(); iter != children->end(); iter++)
-            if (!(*iter)->IsBeingDeleted() && IS_MARKER(*iter))
-                SetMarkerTargetArrowProperties(static_cast<CClientMarker*>(*iter), r, g, b, a, arrowSize);
+            if (!(*iter)->IsBeingDeleted())
+                ApplyMarkerTargetArrowProperties(*iter, color, size);
     }
 
-    CClientCheckpoint* checkpoint = marker->GetCheckpoint();
+    if (!IS_MARKER(entity))
+        return false;
+
+    CClientCheckpoint* checkpoint = static_cast<CClientMarker*>(entity)->GetCheckpoint();
     if (!checkpoint || checkpoint->GetIcon() != CClientCheckpoint::ICON_ARROW)
         return false;
 
+    checkpoint->SetTargetArrowProperties(color, size);
+    return true;
+}
+
+bool CLuaMarkerDefs::SetMarkerTargetArrowProperties(CClientMarker* marker, std::optional<std::uint8_t> r, std::optional<std::uint8_t> g,
+                                                    std::optional<std::uint8_t> b, std::optional<std::uint8_t> a, std::optional<float> size)
+{
     SColor color;
     color.R = r.value_or(255);
     color.G = g.value_or(64);
     color.B = b.value_or(64);
     color.A = a.value_or(255);
 
-    checkpoint->SetTargetArrowProperties(color, arrowSize);
-    return true;
+    return ApplyMarkerTargetArrowProperties(marker, color, size.value_or(marker->GetSize() * 0.625f));
 }
 
 std::variant<CLuaMultiReturn<std::uint8_t, std::uint8_t, std::uint8_t, std::uint8_t, float>, bool> CLuaMarkerDefs::GetMarkerTargetArrowProperties(

@@ -277,30 +277,37 @@ bool CLuaMarkerDefs::SetMarkerIcon(CElement* element, std::string icon)
     return true;
 }
 
-bool CLuaMarkerDefs::SetMarkerTargetArrowProperties(CMarker* marker, std::optional<std::uint8_t> r, std::optional<std::uint8_t> g,
-                                                    std::optional<std::uint8_t> b, std::optional<std::uint8_t> a, std::optional<float> size)
+static bool ApplyMarkerTargetArrowProperties(CElement* element, const SColor& color, float size)
 {
-    const float arrowSize = size.value_or(marker->GetSize() * 0.625f);
-
-    if (marker->CountChildren() && marker->IsCallPropagationEnabled())
+    if (element->CountChildren() && element->IsCallPropagationEnabled())
     {
-        CElementListSnapshotRef children = marker->GetChildrenListSnapshot();
+        CElementListSnapshotRef children = element->GetChildrenListSnapshot();
         for (CElementListSnapshot::const_iterator iter = children->begin(); iter != children->end(); iter++)
-            if (!(*iter)->IsBeingDeleted() && IS_MARKER(*iter))
-                SetMarkerTargetArrowProperties(static_cast<CMarker*>(*iter), r, g, b, a, arrowSize);
+            if (!(*iter)->IsBeingDeleted())
+                ApplyMarkerTargetArrowProperties(*iter, color, size);
     }
 
+    if (!IS_MARKER(element))
+        return false;
+
+    CMarker* marker = static_cast<CMarker*>(element);
     if (!marker->HasTarget() || marker->GetMarkerType() != CMarker::TYPE_CHECKPOINT)
         return false;
 
+    marker->SetTargetArrowProperties(color, size);
+    return true;
+}
+
+bool CLuaMarkerDefs::SetMarkerTargetArrowProperties(CMarker* marker, std::optional<std::uint8_t> r, std::optional<std::uint8_t> g,
+                                                    std::optional<std::uint8_t> b, std::optional<std::uint8_t> a, std::optional<float> size)
+{
     SColor color;
     color.R = r.value_or(255);
     color.G = g.value_or(64);
     color.B = b.value_or(64);
     color.A = a.value_or(255);
 
-    marker->SetTargetArrowProperties(color, arrowSize);
-    return true;
+    return ApplyMarkerTargetArrowProperties(marker, color, size.value_or(marker->GetSize() * 0.625f));
 }
 
 std::variant<CLuaMultiReturn<std::uint8_t, std::uint8_t, std::uint8_t, std::uint8_t, float>, bool> CLuaMarkerDefs::GetMarkerTargetArrowProperties(
