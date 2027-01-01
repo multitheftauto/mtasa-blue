@@ -74,7 +74,10 @@ namespace FPSLimiter
 
         m_serverEnforcedFps = 0;
         m_clientEnforcedFps = 0;
-        m_userDefinedFps = 0;
+
+        int userFps = 0;
+        CVARS_GET("fps_limit", userFps);
+        FPSLimits::IsValidAndSetValid(static_cast<std::uint16_t>(userFps), m_userDefinedFps);
 
         bool vSync;
         CVARS_GET("vsync", vSync);
