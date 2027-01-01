@@ -13,7 +13,7 @@
 #include "CLuaACLDefs.h"
 #include "CGame.h"
 #include "Utils.h"
-#include <lua/CLuaFunctionParser.h>
+#include "lua/CLuaFunctionParser.h"
 
 // Helper function
 static const char* GetResourceName(lua_State* luaVM)
