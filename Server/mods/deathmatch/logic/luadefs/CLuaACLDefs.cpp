@@ -12,8 +12,8 @@
 #include "StdInc.h"
 #include "CLuaACLDefs.h"
 #include "CGame.h"
-#include "CScriptArgReader.h"
 #include "Utils.h"
+#include <lua/CLuaFunctionParser.h>
 
 // Helper function
 static const char* GetResourceName(lua_State* luaVM)
@@ -25,39 +25,39 @@ static const char* GetResourceName(lua_State* luaVM)
 void CLuaACLDefs::LoadFunctions()
 {
     constexpr static const std::pair<const char*, lua_CFunction> functions[]{
-        {"aclReload", aclReload},
-        {"aclSave", aclSave},
+        {"aclReload", ArgumentParserWarn<false, ACLReload>},
+        {"aclSave", ArgumentParserWarn<false, ACLSave>},
 
-        {"aclCreate", aclCreate},
-        {"aclDestroy", aclDestroy},
+        {"aclCreate", ArgumentParserWarn<false, ACLCreate>},
+        {"aclDestroy", ArgumentParserWarn<false, ACLDestroy>},
 
-        {"aclGet", aclGet},
+        {"aclGet", ArgumentParserWarn<false, ACLGet>},
 
-        {"aclList", aclList},
-        {"aclGetName", aclGetName},
+        {"aclList", ArgumentParserWarn<false, ACLList>},
+        {"aclGetName", ArgumentParserWarn<false, ACLGetName>},
 
-        {"aclGetRight", aclGetRight},
-        {"aclSetRight", aclSetRight},
-        {"aclListRights", aclListRights},
-        {"aclRemoveRight", aclRemoveRight},
+        {"aclGetRight", ArgumentParserWarn<false, ACLGetRight>},
+        {"aclSetRight", ArgumentParserWarn<false, ACLSetRight>},
+        {"aclListRights", ArgumentParserWarn<false, ACLListRights>},
+        {"aclRemoveRight", ArgumentParserWarn<false, ACLRemoveRight>},
 
-        {"aclCreateGroup", aclCreateGroup},
-        {"aclDestroyGroup", aclDestroyGroup},
+        {"aclCreateGroup", ArgumentParserWarn<false, ACLCreateGroup>},
+        {"aclDestroyGroup", ArgumentParserWarn<false, ACLDestroyGroup>},
 
-        {"aclGetGroup", aclGetGroup},
-        {"aclGroupList", aclGroupList},
+        {"aclGetGroup", ArgumentParserWarn<false, ACLGetGroup>},
+        {"aclGroupList", ArgumentParserWarn<false, ACLGroupList>},
 
-        {"aclGroupGetName", aclGroupGetName},
-        {"aclGroupAddACL", aclGroupAddACL},
-        {"aclGroupListACL", aclGroupListACL},
-        {"aclGroupRemoveACL", aclGroupRemoveACL},
-        {"aclGroupAddObject", aclGroupAddObject},
-        {"aclGroupListObjects", aclGroupListObjects},
-        {"aclGroupRemoveObject", aclGroupRemoveObject},
+        {"aclGroupGetName", ArgumentParserWarn<false, ACLGroupGetName>},
+        {"aclGroupAddACL", ArgumentParserWarn<false, ACLGroupAddACL>},
+        {"aclGroupListACL", ArgumentParserWarn<false, ACLGroupListACL>},
+        {"aclGroupRemoveACL", ArgumentParserWarn<false, ACLGroupRemoveACL>},
+        {"aclGroupAddObject", ArgumentParserWarn<false, ACLGroupAddObject>},
+        {"aclGroupListObjects", ArgumentParserWarn<false, ACLGroupListObjects>},
+        {"aclGroupRemoveObject", ArgumentParserWarn<false, ACLGroupRemoveObject>},
 
-        {"isObjectInACLGroup", isObjectInACLGroup},
-        {"hasObjectPermissionTo", hasObjectPermissionTo},
-        {"aclObjectGetGroups", ArgumentParser<aclObjectGetGroups>},
+        {"isObjectInACLGroup", ArgumentParserWarn<false, IsObjectInACLGroup>},
+        {"hasObjectPermissionTo", ArgumentParserWarn<nullptr, HasObjectPermissionTo>},
+        {"aclObjectGetGroups", ArgumentParser<ACLObjectGetGroups>},
     };
 
     // Add functions
@@ -87,7 +87,7 @@ void CLuaACLDefs::AddClass(lua_State* luaVM)
 
     lua_classfunction(luaVM, "setRight", "aclSetRight");
 
-    lua_classvariable(luaVM, "name", NULL, "aclGetName");
+    lua_classvariable(luaVM, "name", nullptr, "aclGetName");
 
     lua_registerclass(luaVM, "ACL");
 
@@ -99,7 +99,7 @@ void CLuaACLDefs::AddClass(lua_State* luaVM)
 
     lua_classfunction(luaVM, "create", "aclCreateGroup");
     lua_classfunction(luaVM, "destroy", "aclDestroyGroup");
-    lua_classfunction(luaVM, "doesContainObject", "isObjectInACLGroup", OOP_isObjectInACLGroup);
+    lua_classfunction(luaVM, "doesContainObject", "isObjectInACLGroup", ArgumentParserWarn<false, OOP_IsObjectInACLGroup>);
     lua_classfunction(luaVM, "addACL", "aclGroupAddACL");
     lua_classfunction(luaVM, "addObject", "aclGroupAddObject");
     lua_classfunction(luaVM, "removeACL", "aclGroupRemoveACL");
@@ -108,958 +108,495 @@ void CLuaACLDefs::AddClass(lua_State* luaVM)
     lua_classfunction(luaVM, "listObjects", "aclGroupListObjects");
     lua_classfunction(luaVM, "getName", "aclGroupGetName");
 
-    lua_classvariable(luaVM, "name", NULL, "aclGroupGetName");
-    lua_classvariable(luaVM, "aclList", NULL, "aclGroupListACL");
-    lua_classvariable(luaVM, "objects", NULL, "aclGroupListObjects");
+    lua_classvariable(luaVM, "name", nullptr, "aclGroupGetName");
+    lua_classvariable(luaVM, "aclList", nullptr, "aclGroupListACL");
+    lua_classvariable(luaVM, "objects", nullptr, "aclGroupListObjects");
 
     lua_registerclass(luaVM, "ACLGroup");
 }
 
-int CLuaACLDefs::aclReload(lua_State* luaVM)
+bool CLuaACLDefs::ACLReload()
 {
-    // Just reload the XML file
-    bool bSuccess = m_pACLManager->Reload();
-
-    // Return whether we succeeded or not
-    lua_pushboolean(luaVM, bSuccess);
-    return 1;
+    return m_pACLManager->Reload();
 }
 
-int CLuaACLDefs::aclSave(lua_State* luaVM)
+bool CLuaACLDefs::ACLSave()
 {
-    // Just save the XML file
-    bool bSuccess = m_pACLManager->Save();
-
-    // Return whether we succeeded or not
-    lua_pushboolean(luaVM, bSuccess);
-    return 1;
+    return m_pACLManager->Save();
 }
 
-int CLuaACLDefs::aclCreate(lua_State* luaVM)
+std::variant<CAccessControlList*, bool> CLuaACLDefs::ACLCreate(lua_State* luaVM, std::string strACLName)
 {
-    //  acl aclCreate ( string aclName )
-    SString strACLName;
+    // See that the name doesn't exist already
+    CAccessControlList* pACL = m_pACLManager->GetACL(strACLName.c_str());
+    if (pACL)
+        return false;
 
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadString(strACLName);
+    // Create a new ACL with that name
+    pACL = m_pACLManager->AddACL(strACLName.c_str());
+    CLogger::LogPrintf("ACL: %s: ACL '%s' created\n", GetResourceName(luaVM), pACL->GetName());
+    return pACL;
+}
 
-    if (!argStream.HasErrors())
+bool CLuaACLDefs::ACLDestroy(lua_State* luaVM, CAccessControlList* pACL)
+{
+    CLogger::LogPrintf("ACL: %s: ACL '%s' deleted\n", GetResourceName(luaVM), pACL->GetName());
+    m_pACLManager->DeleteACL(pACL);
+    return true;
+}
+
+std::variant<CAccessControlList*, bool> CLuaACLDefs::ACLGet(std::string strACLName)
+{
+    CAccessControlList* pACL = m_pACLManager->GetACL(strACLName.c_str());
+    if (!pACL)
+        return false;
+
+    return pACL;
+}
+
+std::vector<CAccessControlList*> CLuaACLDefs::ACLList()
+{
+    std::vector<CAccessControlList*> acls;
+
+    for (auto iter = m_pACLManager->ACL_Begin(); iter != m_pACLManager->ACL_End(); ++iter)
+        acls.push_back(*iter);
+
+    return acls;
+}
+
+std::string CLuaACLDefs::ACLGetName(CAccessControlList* pACL)
+{
+    return pACL->GetName();
+}
+
+bool CLuaACLDefs::ACLGetRight(CAccessControlList* pACL, std::string strRight)
+{
+    // Grab the type from the name passed
+    const char*                         szRightAfterDot = strRight.c_str();
+    CAccessControlListRight::ERightType eType;
+    if (StringBeginsWith(strRight.c_str(), "command."))
     {
-        // See that the name doesn't exist already
-        CAccessControlList* pACL = m_pACLManager->GetACL(strACLName);
-
-        if (!pACL)
-        {
-            // Create a new ACL with that name
-            pACL = m_pACLManager->AddACL(strACLName);
-            CLogger::LogPrintf("ACL: %s: ACL '%s' created\n", GetResourceName(luaVM), pACL->GetName());
-            // Return the created ACL
-            lua_pushacl(luaVM, pACL);
-            return 1;
-        }
+        eType = CAccessControlListRight::RIGHT_TYPE_COMMAND;
+        szRightAfterDot += 8;
+    }
+    else if (StringBeginsWith(strRight.c_str(), "function."))
+    {
+        eType = CAccessControlListRight::RIGHT_TYPE_FUNCTION;
+        szRightAfterDot += 9;
+    }
+    else if (StringBeginsWith(strRight.c_str(), "resource."))
+    {
+        eType = CAccessControlListRight::RIGHT_TYPE_RESOURCE;
+        szRightAfterDot += 9;
+    }
+    else if (StringBeginsWith(strRight.c_str(), "general."))
+    {
+        eType = CAccessControlListRight::RIGHT_TYPE_GENERAL;
+        szRightAfterDot += 8;
     }
     else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
+        return false;
 
-    lua_pushboolean(luaVM, false);
-    return 1;
+    // Grab the right from the name and type
+    CAccessControlListRight* pACLRight = pACL->GetRight(szRightAfterDot, eType);
+    if (!pACLRight)
+        return false;
+
+    return pACLRight->GetRightAccess();
 }
 
-int CLuaACLDefs::aclDestroy(lua_State* luaVM)
+bool CLuaACLDefs::ACLSetRight(lua_State* luaVM, CAccessControlList* pACL, std::string strRight, bool bAccess)
 {
-    //  bool aclDestroy ( acl theACL )
-    CAccessControlList* pACL;
-
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadUserData(pACL);
-
-    if (!argStream.HasErrors())
+    // Grab the type from the name passed
+    const char*                         szRightAfterDot = strRight.c_str();
+    CAccessControlListRight::ERightType eType;
+    if (StringBeginsWith(strRight.c_str(), "command."))
     {
-        // Delete it
-        CLogger::LogPrintf("ACL: %s: ACL '%s' deleted\n", GetResourceName(luaVM), pACL->GetName());
-        m_pACLManager->DeleteACL(pACL);
-        // Return true
-        lua_pushboolean(luaVM, true);
-        return 1;
+        eType = CAccessControlListRight::RIGHT_TYPE_COMMAND;
+        szRightAfterDot += 8;
+    }
+    else if (StringBeginsWith(strRight.c_str(), "function."))
+    {
+        eType = CAccessControlListRight::RIGHT_TYPE_FUNCTION;
+        szRightAfterDot += 9;
+    }
+    else if (StringBeginsWith(strRight.c_str(), "resource."))
+    {
+        eType = CAccessControlListRight::RIGHT_TYPE_RESOURCE;
+        szRightAfterDot += 9;
+    }
+    else if (StringBeginsWith(strRight.c_str(), "general."))
+    {
+        eType = CAccessControlListRight::RIGHT_TYPE_GENERAL;
+        szRightAfterDot += 8;
     }
     else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
+        return false;
 
-    lua_pushboolean(luaVM, false);
-    return 1;
-}
-
-int CLuaACLDefs::aclGet(lua_State* luaVM)
-{
-    //  acl aclGet ( string aclName )
-    SString strACLName;
-
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadString(strACLName);
-
-    if (!argStream.HasErrors())
+    // Grab the right from the name and type
+    CAccessControlListRight* pACLRight = pACL->GetRight(szRightAfterDot, eType);
+    if (pACLRight)
     {
-        // See that the name doesn't exist already
-        CAccessControlList* pACL = m_pACLManager->GetACL(strACLName);
-        if (pACL)
+        // Set the new access right
+        if (pACLRight->GetRightAccess() != bAccess)
+            CLogger::LogPrintf("ACL: %s: Right '%s' changed to %s in ACL '%s'\n", GetResourceName(luaVM), strRight.c_str(), bAccess ? "ALLOW" : "DISALLOW",
+                               pACL->GetName());
+        pACLRight->SetRightAccess(bAccess);
+        if (pACLRight->GetAttributeValue("pending") == "true")
         {
-            // Return the created ACL
-            lua_pushacl(luaVM, pACL);
-            return 1;
+            pACLRight->SetAttributeValue("pending", "false");
+            pACLRight->SetAttributeValue("who", GetResourceName(luaVM));
+            pACLRight->SetAttributeValue("date", GetLocalTimeString(true));
         }
-    }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
-
-    lua_pushboolean(luaVM, false);
-    return 1;
-}
-
-int CLuaACLDefs::aclList(lua_State* luaVM)
-{
-    //  table aclList ()
-
-    // Create a table to return into
-    lua_newtable(luaVM);
-
-    // Loop through ACL stuff
-    unsigned int                              uiIndex = 0;
-    list<CAccessControlList*>::const_iterator iter = m_pACLManager->ACL_Begin();
-    for (; iter != m_pACLManager->ACL_End(); ++iter)
-    {
-        // Push onto the table
-        lua_pushnumber(luaVM, ++uiIndex);
-        lua_pushacl(luaVM, *iter);
-        lua_settable(luaVM, -3);
+        return true;
     }
 
-    // Return true
-    return 1;
+    // Try to add it
+    pACLRight = pACL->AddRight(szRightAfterDot, eType, bAccess);
+    if (!pACLRight)
+        return false;
+
+    // LOGLEVEL_LOW to stop spam from admin resource at new server startup
+    CLogger::LogPrintf(LOGLEVEL_LOW, "ACL: %s: Right '%s' %s added in ACL '%s'\n", GetResourceName(luaVM), strRight.c_str(), bAccess ? "ALLOW" : "DISALLOW",
+                       pACL->GetName());
+    return true;
 }
 
-int CLuaACLDefs::aclGetName(lua_State* luaVM)
+std::vector<std::string> CLuaACLDefs::ACLListRights(CAccessControlList* pACL, std::optional<std::string> strType)
 {
-    //  string aclGetName ( acl theAcl )
-    CAccessControlList* pACL;
-
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadUserData(pACL);
-
-    if (!argStream.HasErrors())
-    {
-        // Return its name
-        lua_pushstring(luaVM, pACL->GetName());
-        return 1;
-    }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
-
-    lua_pushboolean(luaVM, false);
-    return 1;
-}
-
-int CLuaACLDefs::aclGetRight(lua_State* luaVM)
-{
-    //  bool aclGetRight ( acl theAcl, string rightName )
-    CAccessControlList* pACL;
-    SString             strRight;
-
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadUserData(pACL);
-    argStream.ReadString(strRight);
-
-    if (!argStream.HasErrors())
-    {
-        // Grab the type from the name passed
-        const char*                         szRightAftedDot = strRight;
-        CAccessControlListRight::ERightType eType;
-        if (StringBeginsWith(strRight, "command."))
-        {
-            eType = CAccessControlListRight::RIGHT_TYPE_COMMAND;
-            szRightAftedDot += 8;
-        }
-        else if (StringBeginsWith(strRight, "function."))
-        {
-            eType = CAccessControlListRight::RIGHT_TYPE_FUNCTION;
-            szRightAftedDot += 9;
-        }
-        else if (StringBeginsWith(strRight, "resource."))
-        {
-            eType = CAccessControlListRight::RIGHT_TYPE_RESOURCE;
-            szRightAftedDot += 9;
-        }
-        else if (StringBeginsWith(strRight, "general."))
-        {
-            eType = CAccessControlListRight::RIGHT_TYPE_GENERAL;
-            szRightAftedDot += 8;
-        }
-        else
-        {
-            lua_pushboolean(luaVM, false);
-            return 1;
-        }
-        // Grab the right from the name and type
-        CAccessControlListRight* pACLRight = pACL->GetRight(szRightAftedDot, eType);
-        if (pACLRight)
-        {
-            lua_pushboolean(luaVM, pACLRight->GetRightAccess());
-            return 1;
-        }
-    }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
-
-    lua_pushboolean(luaVM, false);
-    return 1;
-}
-
-int CLuaACLDefs::aclSetRight(lua_State* luaVM)
-{
-    //  bool aclSetRight ( acl theAcl, string rightName, bool hasAccess )
-    CAccessControlList* pACL;
-    SString             strRight;
-    bool                bAccess;
-
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadUserData(pACL);
-    argStream.ReadString(strRight);
-    argStream.ReadBool(bAccess);
-
-    if (!argStream.HasErrors())
-    {
-        // Grab the type from the name passed
-        const char*                         szRightAftedDot = strRight;
-        CAccessControlListRight::ERightType eType;
-        if (StringBeginsWith(strRight, "command."))
-        {
-            eType = CAccessControlListRight::RIGHT_TYPE_COMMAND;
-            szRightAftedDot += 8;
-        }
-        else if (StringBeginsWith(strRight, "function."))
-        {
-            eType = CAccessControlListRight::RIGHT_TYPE_FUNCTION;
-            szRightAftedDot += 9;
-        }
-        else if (StringBeginsWith(strRight, "resource."))
-        {
-            eType = CAccessControlListRight::RIGHT_TYPE_RESOURCE;
-            szRightAftedDot += 9;
-        }
-        else if (StringBeginsWith(strRight, "general."))
-        {
-            eType = CAccessControlListRight::RIGHT_TYPE_GENERAL;
-            szRightAftedDot += 8;
-        }
-        else
-        {
-            lua_pushboolean(luaVM, false);
-            return 1;
-        }
-        // Grab the right from the name and type
-        CAccessControlListRight* pACLRight = pACL->GetRight(szRightAftedDot, eType);
-        if (pACLRight)
-        {
-            // Set the new access right
-            if (pACLRight->GetRightAccess() != bAccess)
-                CLogger::LogPrintf("ACL: %s: Right '%s' changed to %s in ACL '%s'\n", GetResourceName(luaVM), strRight.c_str(), bAccess ? "ALLOW" : "DISALLOW",
-                                   pACL->GetName());
-            pACLRight->SetRightAccess(bAccess);
-            if (pACLRight->GetAttributeValue("pending") == "true")
-            {
-                pACLRight->SetAttributeValue("pending", "false");
-                pACLRight->SetAttributeValue("who", GetResourceName(luaVM));
-                pACLRight->SetAttributeValue("date", GetLocalTimeString(true));
-            }
-            lua_pushboolean(luaVM, true);
-            return 1;
-        }
-        // Try to add it
-        pACLRight = pACL->AddRight(szRightAftedDot, eType, bAccess);
-        if (pACLRight)
-        {
-            // LOGLEVEL_LOW to stop spam from admin resource at new server startup
-            CLogger::LogPrintf(LOGLEVEL_LOW, "ACL: %s: Right '%s' %s added in ACL '%s'\n", GetResourceName(luaVM), strRight.c_str(),
-                               bAccess ? "ALLOW" : "DISALLOW", pACL->GetName());
-            lua_pushboolean(luaVM, true);
-            return 1;
-        }
-    }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
-
-    lua_pushboolean(luaVM, false);
-    return 1;
-}
-
-int CLuaACLDefs::aclListRights(lua_State* luaVM)
-{
-    //  table aclListRights ( acl theACL )
-    CAccessControlList*                 pACL;
-    SString                             strType;
     bool                                bAll = true;
-    CAccessControlListRight::ERightType eAllowed = (CAccessControlListRight::ERightType)-1;
+    CAccessControlListRight::ERightType eAllowed = static_cast<CAccessControlListRight::ERightType>(-1);
 
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadUserData(pACL);
-    if (argStream.NextIsString())
+    if (strType.has_value())
     {
-        argStream.ReadString(strType);
-
         bAll = false;
-        if (strType == "command")
+        if (*strType == "command")
             eAllowed = CAccessControlListRight::RIGHT_TYPE_COMMAND;
-        else if (strType == "function")
+        else if (*strType == "function")
             eAllowed = CAccessControlListRight::RIGHT_TYPE_FUNCTION;
-        else if (strType == "resource")
+        else if (*strType == "resource")
             eAllowed = CAccessControlListRight::RIGHT_TYPE_RESOURCE;
-        else if (strType == "general")
+        else if (*strType == "general")
             eAllowed = CAccessControlListRight::RIGHT_TYPE_GENERAL;
         else
             bAll = true;
     }
 
-    if (!argStream.HasErrors())
+    std::vector<std::string> rights;
+
+    // Loop through ACL
+    for (auto iter = pACL->IterBegin(); iter != pACL->IterEnd(); ++iter)
     {
-        // Create a table to return into
-        lua_newtable(luaVM);
+        // Type
+        auto eType = (*iter)->GetRightType();
+        if (!bAll && eType != eAllowed)
+            continue;
 
-        // Loop through ACL
-        CAccessControlListRight::ERightType            eType;
-        unsigned int                                   uiIndex = 0;
-        list<CAccessControlListRight*>::const_iterator iter = pACL->IterBegin();
-        for (; iter != pACL->IterEnd(); ++iter)
+        const char* szPrefix = "unknown.";
+        switch (eType)
         {
-            // Type
-            eType = (*iter)->GetRightType();
-            if (!bAll && eType != eAllowed)
-                continue;
+            case CAccessControlListRight::RIGHT_TYPE_COMMAND:
+                szPrefix = "command.";
+                break;
 
-            const char* szPrefix = "unknown.";
-            switch (eType)
-            {
-                case CAccessControlListRight::RIGHT_TYPE_COMMAND:
-                    szPrefix = "command.";
-                    break;
+            case CAccessControlListRight::RIGHT_TYPE_FUNCTION:
+                szPrefix = "function.";
+                break;
 
-                case CAccessControlListRight::RIGHT_TYPE_FUNCTION:
-                    szPrefix = "function.";
-                    break;
+            case CAccessControlListRight::RIGHT_TYPE_RESOURCE:
+                szPrefix = "resource.";
+                break;
 
-                case CAccessControlListRight::RIGHT_TYPE_RESOURCE:
-                    szPrefix = "resource.";
-                    break;
+            case CAccessControlListRight::RIGHT_TYPE_GENERAL:
+                szPrefix = "general.";
+                break;
 
-                case CAccessControlListRight::RIGHT_TYPE_GENERAL:
-                    szPrefix = "general.";
-                    break;
-
-                default:
-                    break;
-            }
-
-            // Append right name
-            SString strRightName = szPrefix;
-            strRightName += (*iter)->GetRightName();
-
-            // Push its name onto the table
-            lua_pushnumber(luaVM, ++uiIndex);
-            lua_pushstring(luaVM, strRightName);
-            lua_settable(luaVM, -3);
+            default:
+                break;
         }
 
-        // Return the table
-        return 1;
+        // Append right name
+        std::string strRightName = szPrefix;
+        strRightName += (*iter)->GetRightName();
+        rights.push_back(strRightName);
+    }
+
+    return rights;
+}
+
+bool CLuaACLDefs::ACLRemoveRight(lua_State* luaVM, CAccessControlList* pACL, std::string strRight)
+{
+    // Grab the type from the name passed
+    const char*                         szRightAfterDot = strRight.c_str();
+    CAccessControlListRight::ERightType eType;
+    if (StringBeginsWith(strRight.c_str(), "command."))
+    {
+        eType = CAccessControlListRight::RIGHT_TYPE_COMMAND;
+        szRightAfterDot += 8;
+    }
+    else if (StringBeginsWith(strRight.c_str(), "function."))
+    {
+        eType = CAccessControlListRight::RIGHT_TYPE_FUNCTION;
+        szRightAfterDot += 9;
+    }
+    else if (StringBeginsWith(strRight.c_str(), "resource."))
+    {
+        eType = CAccessControlListRight::RIGHT_TYPE_RESOURCE;
+        szRightAfterDot += 9;
+    }
+    else if (StringBeginsWith(strRight.c_str(), "general."))
+    {
+        eType = CAccessControlListRight::RIGHT_TYPE_GENERAL;
+        szRightAfterDot += 8;
     }
     else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
+        return false;
 
-    lua_pushboolean(luaVM, false);
-    return 1;
+    // Try removing the right
+    CAccessControlListRight* pACLRight = pACL->GetRight(szRightAfterDot, eType);
+    bool                     bAccess = pACLRight && pACLRight->GetRightAccess();
+    if (!pACL->RemoveRight(szRightAfterDot, eType))
+        return false;
+
+    CLogger::LogPrintf("ACL: %s: Right '%s' %s removed from ACL '%s'\n", GetResourceName(luaVM), strRight.c_str(), bAccess ? "ALLOW" : "DISALLOW",
+                       pACL->GetName());
+    return true;
 }
 
-int CLuaACLDefs::aclRemoveRight(lua_State* luaVM)
+std::variant<CAccessControlListGroup*, bool> CLuaACLDefs::ACLCreateGroup(lua_State* luaVM, std::string strGroup)
 {
-    //  bool aclRemoveRight ( acl theAcl, string rightName )
-    CAccessControlList* pACL;
-    SString             strRight;
+    // Find the ACL specified
+    CAccessControlListGroup* pGroup = m_pACLManager->GetGroup(strGroup.c_str());
+    if (pGroup)
+        return false;
 
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadUserData(pACL);
-    argStream.ReadString(strRight);
-
-    if (!argStream.HasErrors())
-    {
-        // Grab the type from the name passed
-        const char*                         szRightAftedDot = strRight;
-        CAccessControlListRight::ERightType eType;
-        if (StringBeginsWith(strRight, "command."))
-        {
-            eType = CAccessControlListRight::RIGHT_TYPE_COMMAND;
-            szRightAftedDot += 8;
-        }
-        else if (StringBeginsWith(strRight, "function."))
-        {
-            eType = CAccessControlListRight::RIGHT_TYPE_FUNCTION;
-            szRightAftedDot += 9;
-        }
-        else if (StringBeginsWith(strRight, "resource."))
-        {
-            eType = CAccessControlListRight::RIGHT_TYPE_RESOURCE;
-            szRightAftedDot += 9;
-        }
-        else if (StringBeginsWith(strRight, "general."))
-        {
-            eType = CAccessControlListRight::RIGHT_TYPE_GENERAL;
-            szRightAftedDot += 8;
-        }
-        else
-        {
-            lua_pushboolean(luaVM, false);
-            return 1;
-        }
-        // Try removing the right
-        CAccessControlListRight* pACLRight = pACL->GetRight(szRightAftedDot, eType);
-        bool                     bAccess = pACLRight && pACLRight->GetRightAccess();
-        if (pACL->RemoveRight(szRightAftedDot, eType))
-        {
-            CLogger::LogPrintf("ACL: %s: Right '%s' %s removed from ACL '%s'\n", GetResourceName(luaVM), strRight.c_str(), bAccess ? "ALLOW" : "DISALLOW",
-                               pACL->GetName());
-            // Return success
-            lua_pushboolean(luaVM, true);
-            return 1;
-        }
-    }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
-
-    lua_pushboolean(luaVM, false);
-    return 1;
+    // Create the group
+    pGroup = m_pACLManager->AddGroup(strGroup.c_str());
+    CLogger::LogPrintf("ACL: %s: Group '%s' created\n", GetResourceName(luaVM), pGroup->GetGroupName());
+    return pGroup;
 }
 
-int CLuaACLDefs::aclCreateGroup(lua_State* luaVM)
+bool CLuaACLDefs::ACLDestroyGroup(lua_State* luaVM, CAccessControlListGroup* pGroup)
 {
-    //  aclgroup aclCreateGroup ( string groupName )
-    SString strGroup;
-
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadString(strGroup);
-
-    if (!argStream.HasErrors())
-    {
-        // Find the ACL specified
-        CAccessControlListGroup* pGroup = m_pACLManager->GetGroup(strGroup);
-        if (!pGroup)
-        {
-            // Create the group
-            pGroup = m_pACLManager->AddGroup(strGroup);
-            CLogger::LogPrintf("ACL: %s: Group '%s' created\n", GetResourceName(luaVM), pGroup->GetGroupName());
-            // And return it
-            lua_pushaclgroup(luaVM, pGroup);
-            return 1;
-        }
-    }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
-
-    lua_pushboolean(luaVM, false);
-    return 1;
+    CLogger::LogPrintf("ACL: %s: Group '%s' deleted\n", GetResourceName(luaVM), pGroup->GetGroupName());
+    m_pACLManager->DeleteGroup(pGroup);
+    return true;
 }
 
-int CLuaACLDefs::aclDestroyGroup(lua_State* luaVM)
+std::variant<CAccessControlListGroup*, bool> CLuaACLDefs::ACLGetGroup(std::string strGroup)
 {
-    //  bool aclDestroyGroup ( aclgroup aclGroup )
-    CAccessControlListGroup* pGroup;
+    // Find the ACL specified
+    CAccessControlListGroup* pGroup = m_pACLManager->GetGroup(strGroup.c_str());
+    if (!pGroup)
+        return false;
 
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadUserData(pGroup);
-
-    if (!argStream.HasErrors())
-    {
-        // Delete it
-        CLogger::LogPrintf("ACL: %s: Group '%s' deleted\n", GetResourceName(luaVM), pGroup->GetGroupName());
-        m_pACLManager->DeleteGroup(pGroup);
-        // Return success
-        lua_pushboolean(luaVM, true);
-        return 1;
-    }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
-
-    lua_pushboolean(luaVM, false);
-    return 1;
+    return pGroup;
 }
 
-int CLuaACLDefs::aclGetGroup(lua_State* luaVM)
+std::vector<CAccessControlListGroup*> CLuaACLDefs::ACLGroupList()
 {
-    // aclgroup aclGetGroup ( string groupName )
-    SString strGroup;
+    std::vector<CAccessControlListGroup*> groups;
 
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadString(strGroup);
+    for (auto iter = m_pACLManager->Groups_Begin(); iter != m_pACLManager->Groups_End(); ++iter)
+        groups.push_back(*iter);
 
-    if (!argStream.HasErrors())
-    {
-        // Find the ACL specified
-        CAccessControlListGroup* pGroup = m_pACLManager->GetGroup(strGroup);
-        if (pGroup)
-        {
-            // Return the group
-            lua_pushaclgroup(luaVM, pGroup);
-            return 1;
-        }
-    }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
-
-    lua_pushboolean(luaVM, false);
-    return 1;
+    return groups;
 }
 
-int CLuaACLDefs::aclGroupList(lua_State* luaVM)
+std::string CLuaACLDefs::ACLGroupGetName(CAccessControlListGroup* pGroup)
 {
-    //  table aclGroupList ()
-
-    // Create a table to return into
-    lua_newtable(luaVM);
-
-    // Loop through ACL stuff
-    unsigned int                                   uiIndex = 0;
-    list<CAccessControlListGroup*>::const_iterator iter = m_pACLManager->Groups_Begin();
-    for (; iter != m_pACLManager->Groups_End(); ++iter)
-    {
-        // Push onto the table
-        lua_pushnumber(luaVM, ++uiIndex);
-        lua_pushaclgroup(luaVM, *iter);
-        lua_settable(luaVM, -3);
-    }
-
-    // Return table
-    return 1;
+    return pGroup->GetGroupName();
 }
 
-int CLuaACLDefs::aclGroupGetName(lua_State* luaVM)
+bool CLuaACLDefs::ACLGroupAddACL(lua_State* luaVM, CAccessControlListGroup* pGroup, CAccessControlList* pACL)
 {
-    //  string aclGroupGetName ( aclGroup )
-    CAccessControlListGroup* pGroup;
-
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadUserData(pGroup);
-
-    if (!argStream.HasErrors())
-    {
-        // Return its name
-        lua_pushstring(luaVM, pGroup->GetGroupName());
-        return 1;
-    }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
-
-    lua_pushboolean(luaVM, false);
-    return 1;
+    // Add the ACL to the group
+    pGroup->AddACL(pACL);
+    CLogger::LogPrintf("ACL: %s: ACL '%s' added to group '%s'\n", GetResourceName(luaVM), pACL->GetName(), pGroup->GetGroupName());
+    return true;
 }
 
-int CLuaACLDefs::aclGroupAddACL(lua_State* luaVM)
+std::vector<CAccessControlList*> CLuaACLDefs::ACLGroupListACL(CAccessControlListGroup* pGroup)
 {
-    //  bool aclGroupAddACL ( aclgroup theGroup, acl theACL )
-    CAccessControlListGroup* pGroup;
-    CAccessControlList*      pACL;
+    std::vector<CAccessControlList*> acls;
 
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadUserData(pGroup);
-    argStream.ReadUserData(pACL);
+    for (auto iter = pGroup->IterBeginACL(); iter != pGroup->IterEndACL(); ++iter)
+        acls.push_back(*iter);
 
-    if (!argStream.HasErrors())
-    {
-        // Add the ACL to the group
-        pGroup->AddACL(pACL);
-        CLogger::LogPrintf("ACL: %s: ACL '%s' added to group '%s'\n", GetResourceName(luaVM), pACL->GetName(), pGroup->GetGroupName());
-        // Return success
-        lua_pushboolean(luaVM, true);
-        return 1;
-    }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
-
-    lua_pushboolean(luaVM, false);
-    return 1;
+    return acls;
 }
 
-int CLuaACLDefs::aclGroupListACL(lua_State* luaVM)
+bool CLuaACLDefs::ACLGroupRemoveACL(lua_State* luaVM, CAccessControlListGroup* pGroup, CAccessControlList* pACL)
 {
-    //  table aclGroupListACL ( aclgroup theGroup )
-    CAccessControlListGroup* pGroup;
-
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadUserData(pGroup);
-
-    if (!argStream.HasErrors())
-    {
-        // Create a table to return into
-        lua_newtable(luaVM);
-
-        // Loop through ACL stuff
-        unsigned int                              uiIndex = 0;
-        list<CAccessControlList*>::const_iterator iter = pGroup->IterBeginACL();
-        for (; iter != pGroup->IterEndACL(); ++iter)
-        {
-            // Push onto the table
-            lua_pushnumber(luaVM, ++uiIndex);
-            lua_pushacl(luaVM, *iter);
-            lua_settable(luaVM, -3);
-        }
-        // Return the table
-        return 1;
-    }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
-
-    // Return true
-    lua_pushboolean(luaVM, false);
-    return 1;
+    // Remove the ACL from the group
+    pGroup->RemoveACL(pACL);
+    CLogger::LogPrintf("ACL: %s: ACL '%s' removed from group '%s'\n", GetResourceName(luaVM), pACL->GetName(), pGroup->GetGroupName());
+    return true;
 }
 
-int CLuaACLDefs::aclGroupRemoveACL(lua_State* luaVM)
+bool CLuaACLDefs::ACLGroupAddObject(lua_State* luaVM, CAccessControlListGroup* pGroup, std::string strObject)
 {
-    //  bool aclGroupRemoveACL ( aclgroup theGroup, acl theACL )
-    CAccessControlListGroup* pGroup;
-    CAccessControlList*      pACL;
-
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadUserData(pGroup);
-    argStream.ReadUserData(pACL);
-
-    if (!argStream.HasErrors())
-    {
-        // Add the ACL to the group
-        pGroup->RemoveACL(pACL);
-        CLogger::LogPrintf("ACL: %s: ACL '%s' removed from group '%s'\n", GetResourceName(luaVM), pACL->GetName(), pGroup->GetGroupName());
-        // Return success
-        lua_pushboolean(luaVM, true);
-        return 1;
-    }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
-
-    lua_pushboolean(luaVM, false);
-    return 1;
-}
-
-int CLuaACLDefs::aclGroupAddObject(lua_State* luaVM)
-{
-    //  bool aclGroupAddObject ( aclgroup theGroup, string theObjectName )
-    CAccessControlListGroup* pGroup;
-    SString                  strObject;
-
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadUserData(pGroup);
-    argStream.ReadString(strObject);
-
     if (strObject.length() > 255)
-        argStream.SetCustomError(SString("Object name is too long, max length 255, got %d.", strObject.length()));
+        throw std::invalid_argument("Object name is too long, max length 255, got " + std::to_string(strObject.length()) + ".");
 
-    if (!argStream.HasErrors())
+    // Figure out what type of object this is
+    const char*                                szObjectAfterDot = strObject.c_str();
+    CAccessControlListGroupObject::EObjectType eType;
+    if (StringBeginsWith(szObjectAfterDot, "resource."))
     {
-        // Figure out what type of object this is
-        const char*                                szObjectAfterDot = strObject;
-        CAccessControlListGroupObject::EObjectType eType;
-        if (StringBeginsWith(strObject, "resource."))
-        {
-            eType = CAccessControlListGroupObject::OBJECT_TYPE_RESOURCE;
-            szObjectAfterDot += 9;
-        }
-        else if (StringBeginsWith(strObject, "user."))
-        {
-            eType = CAccessControlListGroupObject::OBJECT_TYPE_USER;
-            szObjectAfterDot += 5;
-        }
-        else
-        {
-            lua_pushboolean(luaVM, false);
-            return 1;
-        }
-        // Make sure it doesn't already exist
-        if (!pGroup->FindObjectMatch(szObjectAfterDot, eType))
-        {
-            // Set it
-            pGroup->AddObject(szObjectAfterDot, eType);
-            CLogger::LogPrintf("ACL: %s: Object '%s' added to group '%s'\n", GetResourceName(luaVM), strObject.c_str(), pGroup->GetGroupName());
-            // Return success
-            lua_pushboolean(luaVM, true);
-            return 1;
-        }
+        eType = CAccessControlListGroupObject::OBJECT_TYPE_RESOURCE;
+        szObjectAfterDot += 9;
+    }
+    else if (StringBeginsWith(szObjectAfterDot, "user."))
+    {
+        eType = CAccessControlListGroupObject::OBJECT_TYPE_USER;
+        szObjectAfterDot += 5;
     }
     else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
+        return false;
 
-    lua_pushboolean(luaVM, false);
-    return 1;
+    // Make sure it doesn't already exist
+    if (pGroup->FindObjectMatch(szObjectAfterDot, eType))
+        return false;
+
+    // Set it
+    pGroup->AddObject(szObjectAfterDot, eType);
+    CLogger::LogPrintf("ACL: %s: Object '%s' added to group '%s'\n", GetResourceName(luaVM), strObject.c_str(), pGroup->GetGroupName());
+    return true;
 }
 
-int CLuaACLDefs::aclGroupListObjects(lua_State* luaVM)
+std::vector<std::string> CLuaACLDefs::ACLGroupListObjects(CAccessControlListGroup* pGroup)
 {
-    // table aclGroupListObjects ( aclgroup theGroup )
-    CAccessControlListGroup* pGroup;
+    std::vector<std::string> objects;
 
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadUserData(pGroup);
-
-    if (!argStream.HasErrors())
+    for (auto iter = pGroup->IterBeginObjects(); iter != pGroup->IterEndObjects(); ++iter)
     {
-        // Create a table to return into
-        lua_newtable(luaVM);
-
-        // Loop through ACL stuff
-        unsigned int                                         uiIndex = 0;
-        list<CAccessControlListGroupObject*>::const_iterator iter = pGroup->IterBeginObjects();
-        for (; iter != pGroup->IterEndObjects(); ++iter)
+        // Put the base type depending on the type
+        const char* szPrefix = "";
+        switch ((*iter)->GetObjectType())
         {
-            // Put the base type depending on the type
-            const char* szPrefix = "";
-            switch ((*iter)->GetObjectType())
-            {
-                case CAccessControlListGroupObject::OBJECT_TYPE_RESOURCE:
-                    szPrefix = "resource.";
-                    break;
+            case CAccessControlListGroupObject::OBJECT_TYPE_RESOURCE:
+                szPrefix = "resource.";
+                break;
 
-                case CAccessControlListGroupObject::OBJECT_TYPE_USER:
-                    szPrefix = "user.";
-                    break;
-            };
-
-            // Append the object name
-            SString strObjectName = szPrefix;
-            strObjectName += (*iter)->GetObjectName();
-
-            // Push its name onto the table
-            lua_pushnumber(luaVM, ++uiIndex);
-            lua_pushstring(luaVM, strObjectName);
-            lua_settable(luaVM, -3);
+            case CAccessControlListGroupObject::OBJECT_TYPE_USER:
+                szPrefix = "user.";
+                break;
         }
-        // Return the table
-        return 1;
+
+        // Append the object name
+        std::string strObjectName = szPrefix;
+        strObjectName += (*iter)->GetObjectName();
+        objects.push_back(strObjectName);
+    }
+
+    return objects;
+}
+
+bool CLuaACLDefs::ACLGroupRemoveObject(lua_State* luaVM, CAccessControlListGroup* pGroup, std::string strObject)
+{
+    // Figure out what type of object this is
+    const char*                                szObjectAfterDot = strObject.c_str();
+    CAccessControlListGroupObject::EObjectType eType;
+
+    if (StringBeginsWith(szObjectAfterDot, "resource."))
+    {
+        eType = CAccessControlListGroupObject::OBJECT_TYPE_RESOURCE;
+        szObjectAfterDot += 9;
+    }
+    else if (StringBeginsWith(szObjectAfterDot, "user."))
+    {
+        eType = CAccessControlListGroupObject::OBJECT_TYPE_USER;
+        szObjectAfterDot += 5;
     }
     else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
+        return false;
 
-    lua_pushboolean(luaVM, false);
-    return 1;
+    // Remove it
+    if (!pGroup->RemoveObject(szObjectAfterDot, eType))
+        return false;
+
+    CLogger::LogPrintf("ACL: %s: Object '%s' removed from group '%s'\n", GetResourceName(luaVM), strObject.c_str(), pGroup->GetGroupName());
+    return true;
 }
 
-int CLuaACLDefs::aclGroupRemoveObject(lua_State* luaVM)
+bool CLuaACLDefs::IsObjectInACLGroup(std::string strObject, CAccessControlListGroup* pGroup)
 {
-    //  bool aclGroupRemoveObject ( aclgroup theGroup, string theObjectString )
-    CAccessControlListGroup* pGroup;
-    SString                  strObject;
-
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadUserData(pGroup);
-    argStream.ReadString(strObject);
-
-    if (!argStream.HasErrors())
+    // Figure out what type of object this is
+    const char*                                szObjectAfterDot = strObject.c_str();
+    CAccessControlListGroupObject::EObjectType groupObjectType;
+    if (StringBeginsWith(szObjectAfterDot, "resource."))
     {
-        // Figure out what type of object this is
-        const char*                                szObjectAfterDot = strObject;
-        CAccessControlListGroupObject::EObjectType eType;
-
-        if (StringBeginsWith(strObject, "resource."))
-        {
-            eType = CAccessControlListGroupObject::OBJECT_TYPE_RESOURCE;
-            szObjectAfterDot += 9;
-        }
-        else if (StringBeginsWith(strObject, "user."))
-        {
-            eType = CAccessControlListGroupObject::OBJECT_TYPE_USER;
-            szObjectAfterDot += 5;
-        }
-        else
-        {
-            lua_pushboolean(luaVM, false);
-            return 1;
-        }
-
-        // Remove it
-        if (pGroup->RemoveObject(szObjectAfterDot, eType))
-        {
-            // Return success
-            CLogger::LogPrintf("ACL: %s: Object '%s' removed from group '%s'\n", GetResourceName(luaVM), strObject.c_str(), pGroup->GetGroupName());
-            lua_pushboolean(luaVM, true);
-            return 1;
-        }
+        szObjectAfterDot += 9;
+        groupObjectType = CAccessControlListGroupObject::OBJECT_TYPE_RESOURCE;
+    }
+    else if (StringBeginsWith(szObjectAfterDot, "user."))
+    {
+        szObjectAfterDot += 5;
+        groupObjectType = CAccessControlListGroupObject::OBJECT_TYPE_USER;
     }
     else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
+        return false;
 
-    lua_pushboolean(luaVM, false);
-    return 1;
+    return pGroup->FindObjectMatch(szObjectAfterDot, groupObjectType);
 }
 
-int CLuaACLDefs::hasObjectPermissionTo(lua_State* luaVM)
+bool CLuaACLDefs::OOP_IsObjectInACLGroup(CAccessControlListGroup* pGroup, std::string strObject)
 {
-    //  bool hasObjectPermissionTo ( string / element theObject, string theAction [, bool defaultPermission = false ] )
-    CResource*                                 pResource = NULL;
-    CElement*                                  pElement = NULL;
-    SString                                    strObject;
-    SString                                    strRightName;
-    bool                                       bDefault;
-    CAccessControlListGroupObject::EObjectType eObjectType;
+    return IsObjectInACLGroup(std::move(strObject), pGroup);
+}
 
-    CScriptArgReader argStream(luaVM);
-    if (argStream.NextIsUserDataOfType<CResource>())
-        argStream.ReadUserData(pResource);
-    else if (argStream.NextIsUserDataOfType<CElement>())
-        argStream.ReadUserData(pElement);
-    else
-        argStream.ReadString(strObject);
+std::variant<std::nullptr_t, bool> CLuaACLDefs::HasObjectPermissionTo(std::variant<CResource*, CElement*, std::string> object, std::string strRightName,
+                                                                      std::optional<bool> bDefault)
+{
+    CResource*  pResource = std::holds_alternative<CResource*>(object) ? std::get<CResource*>(object) : nullptr;
+    CElement*   pElement = std::holds_alternative<CElement*>(object) ? std::get<CElement*>(object) : nullptr;
+    std::string strObject = std::holds_alternative<std::string>(object) ? std::get<std::string>(object) : "";
 
-    argStream.ReadString(strRightName);
-    argStream.ReadBool(bDefault, false);
-
-    if (!argStream.HasErrors())
+    CAccessControlListGroupObject::EObjectType eObjectType{};
+    if (pResource)
     {
-        if (pResource)
+        // Grab the resource's name
+        strObject = pResource->GetName();
+        eObjectType = CAccessControlListGroupObject::OBJECT_TYPE_RESOURCE;
+    }
+    else if (pElement)
+    {
+        // Grab the client this player/console/whatever is
+        CClient* pClient = pElement->GetClient();
+        if (pClient)
         {
-            // Grab the resource's name
-            strObject = pResource->GetName();
-            eObjectType = CAccessControlListGroupObject::OBJECT_TYPE_RESOURCE;
-        }
-        else if (pElement)
-        {
-            // Grab the client this player/console/whatever is
-            CClient* pClient = pElement->GetClient();
-            if (pClient)
+            // Get his account
+            CAccount* pAccount = pClient->GetAccount();
+            if (pAccount)
             {
-                // Get his account
-                CAccount* pAccount = pClient->GetAccount();
-                if (pAccount)
-                {
-                    // Grab the username
-                    strObject = pAccount->GetName();
-                    eObjectType = CAccessControlListGroupObject::OBJECT_TYPE_USER;
-                }
-            }
-        }
-        else
-        {
-            // Extract the object name itself including the type
-            const char* szName = CAccessControlListManager::ExtractObjectName(strObject.c_str(), eObjectType);
-            strObject = szName ? szName : "";
-        }
-
-        // Got a string?
-        if (!strObject.empty())
-        {
-            // Extract the right name itself including the type
-            CAccessControlListRight::ERightType eRightType;
-            strRightName = CAccessControlListManager::ExtractRightName(strRightName, eRightType);
-
-            // Did we get a right name without the prefix?
-            if (strRightName)
-            {
-                bool bHasPermission = m_pACLManager->CanObjectUseRight(strObject, eObjectType, strRightName, eRightType, bDefault);
-
-                // Return whether we had access or not
-                lua_pushboolean(luaVM, bHasPermission);
-                return 1;
+                // Grab the username
+                strObject = pAccount->GetName();
+                eObjectType = CAccessControlListGroupObject::OBJECT_TYPE_USER;
             }
         }
     }
     else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
-
-    // Failed
-    lua_pushnil(luaVM);
-    return 1;
-}
-
-int CLuaACLDefs::isObjectInACLGroup(lua_State* luaVM)
-{
-    //  bool isObjectInACLGroup ( string theObject, aclgroup theGroup )
-    SString                                    strObject;
-    CAccessControlListGroup*                   pGroup;
-    CAccessControlListGroupObject::EObjectType GroupObjectType;
-
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadString(strObject);
-    argStream.ReadUserData(pGroup);
-
-    if (!argStream.HasErrors())
     {
-        // Figure out what type of object this is
-        const char* szObjectAfterDot = strObject;
-        if (StringBeginsWith(strObject, "resource."))
-        {
-            szObjectAfterDot += 9;
-            GroupObjectType = CAccessControlListGroupObject::OBJECT_TYPE_RESOURCE;
-        }
-        else if (StringBeginsWith(strObject, "user."))
-        {
-            szObjectAfterDot += 5;
-            GroupObjectType = CAccessControlListGroupObject::OBJECT_TYPE_USER;
-        }
-        else
-        {
-            // Invalid group type
-            lua_pushboolean(luaVM, false);
-            return 1;
-        }
-        if (pGroup->FindObjectMatch(szObjectAfterDot, GroupObjectType))
-        {
-            lua_pushboolean(luaVM, true);
-            return 1;
-        }
+        // Extract the object name itself including the type
+        const char* szName = CAccessControlListManager::ExtractObjectName(strObject.c_str(), eObjectType);
+        strObject = szName ? szName : "";
     }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
 
-    lua_pushboolean(luaVM, false);
-    return 1;
+    // Got a string?
+    if (strObject.empty())
+        return nullptr;
+
+    // Extract the right name itself including the type
+    CAccessControlListRight::ERightType eRightType;
+    const char*                         szRightName = CAccessControlListManager::ExtractRightName(strRightName.c_str(), eRightType);
+    if (!szRightName)
+        return nullptr;
+
+    return m_pACLManager->CanObjectUseRight(strObject.c_str(), eObjectType, szRightName, eRightType, bDefault.value_or(false));
 }
 
-int CLuaACLDefs::OOP_isObjectInACLGroup(lua_State* luaVM)
-{
-    //  bool DoesACLGroupContainObject ( aclgroup theGroup, string theObject )
-    SString                                    strObject;
-    CAccessControlListGroup*                   pGroup;
-    CAccessControlListGroupObject::EObjectType GroupObjectType;
-
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadUserData(pGroup);
-    argStream.ReadString(strObject);
-
-    if (!argStream.HasErrors())
-    {
-        // Figure out what type of object this is
-        const char* szObjectAfterDot = strObject;
-        if (StringBeginsWith(strObject, "resource."))
-        {
-            szObjectAfterDot += 9;
-            GroupObjectType = CAccessControlListGroupObject::OBJECT_TYPE_RESOURCE;
-        }
-        else if (StringBeginsWith(strObject, "user."))
-        {
-            szObjectAfterDot += 5;
-            GroupObjectType = CAccessControlListGroupObject::OBJECT_TYPE_USER;
-        }
-        else
-        {
-            // Invalid group type
-            lua_pushboolean(luaVM, false);
-            return 1;
-        }
-        if (pGroup->FindObjectMatch(szObjectAfterDot, GroupObjectType))
-        {
-            lua_pushboolean(luaVM, true);
-            return 1;
-        }
-    }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
-
-    lua_pushboolean(luaVM, false);
-    return 1;
-}
-
-std::vector<CAccessControlListGroup*> CLuaACLDefs::aclObjectGetGroups(std::string strObject)
+std::vector<CAccessControlListGroup*> CLuaACLDefs::ACLObjectGetGroups(std::string strObject)
 {
     CAccessControlListGroupObject::EObjectType objectType;
     const char*                                szObjectAfterDot = strObject.c_str();
