@@ -37,9 +37,8 @@ project "Lua_Server"
 if os.target() == "windows" then
 	project "Lua_Client"
 		language "C++"
-		kind "SharedLib"
+		kind "StaticLib"
 		targetname "lua5.1c"
-		targetdir(buildpath("mods/deathmatch"))
 
 		vpaths {
 			["Headers"] = "**.h",
@@ -54,8 +53,7 @@ if os.target() == "windows" then
 		}
 
 		defines {
-			"LUA_USE_APICHECK",
-			"LUA_BUILD_AS_DLL"
+			"MTA_CLIENT"
 		}
 
         filter "platforms:not x86"
