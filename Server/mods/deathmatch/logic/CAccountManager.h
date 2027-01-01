@@ -15,6 +15,7 @@ class CAccountManager;
 
 #include "CAccount.h"
 #include "CConnectHistory.h"
+#include <unordered_map>
 
 class CDbJobData;
 class CDatabaseManager;
@@ -141,10 +142,11 @@ public:
     bool LogIn(CClient* pClient, CClient* pEchoClient, const std::string& strAccountName, const char* szPassword);
     bool LogOut(CClient* pClient, CClient* pEchoClient);
 
-    std::shared_ptr<CLuaArgument> GetAccountData(CAccount* pAccount, const char* szKey);
-    bool                          SetAccountData(CAccount* pAccount, const char* szKey, const SString& strValue, int iType);
-    bool                          CopyAccountData(CAccount* pFromAccount, CAccount* pToAccount);
-    bool                          GetAllAccountData(CAccount* pAccount, lua_State* pLua);
+    std::shared_ptr<CLuaArgument>                 GetAccountData(CAccount* pAccount, const char* szKey);
+    bool                                          SetAccountData(CAccount* pAccount, const char* szKey, const SString& strValue, int iType);
+    bool                                          CopyAccountData(CAccount* pFromAccount, CAccount* pToAccount);
+    bool                                          GetAllAccountData(CAccount* pAccount, lua_State* pLua);
+    std::unordered_map<std::string, CLuaArgument> GetAllAccountDataMap(CAccount* pAccount);
 
     void      GetAccountsBySerial(const SString& strSerial, std::vector<CAccount*>& outAccounts);
     void      GetAccountsByIP(const SString& strIP, std::vector<CAccount*>& outAccounts);
