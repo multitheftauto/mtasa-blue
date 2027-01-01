@@ -15,8 +15,14 @@
 void CLuaPointLightDefs::LoadFunctions()
 {
     constexpr static const std::pair<const char*, lua_CFunction> functions[]{
-        {"createLight", CreateLight},     {"getLightType", GetLightType},   {"getLightRadius", GetLightRadius},       {"setLightRadius", SetLightRadius},
-        {"getLightColor", GetLightColor}, {"setLightColor", SetLightColor}, {"getLightDirection", GetLightDirection}, {"setLightDirection", SetLightDirection},
+        {"createLight", ArgumentParserWarn<false, CreateLight>},
+        {"getLightType", ArgumentParserWarn<false, GetLightType>},
+        {"getLightRadius", ArgumentParserWarn<false, GetLightRadius>},
+        {"setLightRadius", ArgumentParserWarn<false, SetLightRadius>},
+        {"getLightColor", ArgumentParserWarn<false, GetLightColor>},
+        {"setLightColor", ArgumentParserWarn<false, SetLightColor>},
+        {"getLightDirection", ArgumentParserWarn<false, GetLightDirection>},
+        {"setLightDirection", ArgumentParserWarn<false, SetLightDirection>},
     };
 
     // Add functions
@@ -41,248 +47,85 @@ void CLuaPointLightDefs::AddClass(lua_State* luaVM)
 
     lua_classvariable(luaVM, "type", nullptr, "getLightType");
     lua_classvariable(luaVM, "radius", "setLightRadius", "getLightRadius");
-    lua_classvariable(luaVM, "direction", SetLightDirection, ArgumentParserWarn<false, OOP_GetLightDirection>);
+    lua_classvariable(luaVM, "direction", ArgumentParserWarn<false, SetLightDirection>, ArgumentParserWarn<false, OOP_GetLightDirection>);
 
     lua_registerclass(luaVM, "Light", "Element");
 }
 
-int CLuaPointLightDefs::CreateLight(lua_State* luaVM)
+CClientPointLights* CLuaPointLightDefs::CreateLight(lua_State* luaVM, int lightType, CVector position, std::optional<float> radius,
+                                                    std::optional<std::uint8_t> red, std::optional<std::uint8_t> green, std::optional<std::uint8_t> blue,
+                                                    std::optional<CVector> direction, std::optional<bool> createsShadow)
 {
-    //  light createLight ( int lightType, float posX, float posY, float posX, [ float radius = 3, int r = 255, int g = 0, int b = 0, float dirX = 0, float dirY
-    //  = 0, float dirZ = 0, bool createsShadow = false ] )
-    int     iMode;
-    CVector vecPosition;
-    float   fRadius;
-    SColor  color;
-    CVector vecDirection;
-    bool    bCreatesShadow;
+    CResource& resource = lua_getownerresource(luaVM);
 
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadNumber(iMode);
-    argStream.ReadVector3D(vecPosition);
-    argStream.ReadNumber(fRadius, 3.0f);
-    argStream.ReadNumber(color.R, 255);
-    argStream.ReadNumber(color.G, 0);
-    argStream.ReadNumber(color.B, 0);
-    argStream.ReadVector3D(vecDirection, vecDirection);
-    argStream.ReadBool(bCreatesShadow, false);
+    SColor color;
+    color.R = red.value_or(255);
+    color.G = green.value_or(0);
+    color.B = blue.value_or(0);
 
-    if (!argStream.HasErrors())
-    {
-        CLuaMain*  pLuaMain = m_pLuaManager->GetVirtualMachine(luaVM);
-        CResource* pResource = pLuaMain ? pLuaMain->GetResource() : NULL;
-        if (pResource)
-        {
-            // Create it
-            CClientPointLights* pLight = CStaticFunctionDefinitions::CreateLight(*pResource, iMode, vecPosition, fRadius, color, vecDirection);
-            if (pLight)
-            {
-                CElementGroup* pGroup = pResource->GetElementGroup();
-                if (pGroup)
-                {
-                    pGroup->Add((CClientEntity*)pLight);
-                }
-                lua_pushelement(luaVM, pLight);
-                return 1;
-            }
-        }
-    }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, SString("Bad argument @ '%s' [%s]", lua_tostring(luaVM, lua_upvalueindex(1)), *argStream.GetErrorMessage()));
+    CVector vecDirection = direction.value_or(CVector());
 
-    lua_pushboolean(luaVM, false);
-    return 1;
+    CClientPointLights* light = new CClientPointLights(m_pManager, INVALID_ELEMENT_ID);
+    light->SetParent(resource.GetResourceDynamicEntity());
+    light->SetMode(lightType);
+    light->SetPosition(position);
+    light->SetRadius(radius.value_or(3.0f));
+    light->SetColor(color);
+    light->SetDirection(vecDirection);
+
+    if (CElementGroup* elementGroup = resource.GetElementGroup())
+        elementGroup->Add(light);
+
+    return light;
 }
 
-int CLuaPointLightDefs::GetLightType(lua_State* luaVM)
+int CLuaPointLightDefs::GetLightType(CClientPointLights* light) noexcept
 {
-    //  int getLightType ( light theLight )
-    CClientPointLights* pLight;
-
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadUserData(pLight);
-
-    if (!argStream.HasErrors())
-    {
-        int iMode;
-        if (CStaticFunctionDefinitions::GetLightType(pLight, iMode))
-        {
-            lua_pushnumber(luaVM, static_cast<lua_Number>(iMode));
-            return 1;
-        }
-    }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, SString("Bad argument @ '%s' [%s]", lua_tostring(luaVM, lua_upvalueindex(1)), *argStream.GetErrorMessage()));
-
-    lua_pushboolean(luaVM, false);
-    return 1;
+    return light->GetMode();
 }
 
-int CLuaPointLightDefs::GetLightRadius(lua_State* luaVM)
+float CLuaPointLightDefs::GetLightRadius(CClientPointLights* light) noexcept
 {
-    //  float getLightRadius ( light theLight )
-    CClientPointLights* pLight;
-
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadUserData(pLight);
-
-    if (!argStream.HasErrors())
-    {
-        float fRadius;
-        if (CStaticFunctionDefinitions::GetLightRadius(pLight, fRadius))
-        {
-            lua_pushnumber(luaVM, static_cast<lua_Number>(fRadius));
-            return 1;
-        }
-    }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, SString("Bad argument @ '%s' [%s]", lua_tostring(luaVM, lua_upvalueindex(1)), *argStream.GetErrorMessage()));
-
-    lua_pushboolean(luaVM, false);
-    return 1;
+    return light->GetRadius();
 }
 
-int CLuaPointLightDefs::GetLightColor(lua_State* luaVM)
+CLuaMultiReturn<float, float, float> CLuaPointLightDefs::GetLightColor(CClientPointLights* light) noexcept
 {
-    //  int, int, int getLightColor ( light theLight )
-    CClientPointLights* pLight;
-
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadUserData(pLight);
-
-    if (!argStream.HasErrors())
-    {
-        SColor color;
-        if (CStaticFunctionDefinitions::GetLightColor(pLight, color))
-        {
-            lua_pushnumber(luaVM, static_cast<lua_Number>(color.R));
-            lua_pushnumber(luaVM, static_cast<lua_Number>(color.G));
-            lua_pushnumber(luaVM, static_cast<lua_Number>(color.B));
-            return 3;
-        }
-    }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, SString("Bad argument @ '%s' [%s]", lua_tostring(luaVM, lua_upvalueindex(1)), *argStream.GetErrorMessage()));
-
-    lua_pushboolean(luaVM, false);
-    return 1;
+    SColor color = light->GetColor();
+    return CLuaMultiReturn<float, float, float>{color.R, color.G, color.B};
 }
 
-int CLuaPointLightDefs::GetLightDirection(lua_State* luaVM)
+CLuaMultiReturn<float, float, float> CLuaPointLightDefs::GetLightDirection(CClientPointLights* light) noexcept
 {
-    //  float, float, float getLightDirection ( light theLight )
-    CClientPointLights* pLight;
-
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadUserData(pLight);
-
-    if (!argStream.HasErrors())
-    {
-        CVector vecDirection;
-        if (CStaticFunctionDefinitions::GetLightDirection(pLight, vecDirection))
-        {
-            lua_pushnumber(luaVM, static_cast<lua_Number>(vecDirection.fX));
-            lua_pushnumber(luaVM, static_cast<lua_Number>(vecDirection.fY));
-            lua_pushnumber(luaVM, static_cast<lua_Number>(vecDirection.fZ));
-            return 3;
-        }
-    }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, SString("Bad argument @ '%s' [%s]", lua_tostring(luaVM, lua_upvalueindex(1)), *argStream.GetErrorMessage()));
-
-    lua_pushboolean(luaVM, false);
-    return 1;
+    CVector direction = light->GetDirection();
+    return CLuaMultiReturn<float, float, float>{direction.fX, direction.fY, direction.fZ};
 }
 
-std::variant<CLuaMultiReturn<float, float, float>, CVector, bool> CLuaPointLightDefs::OOP_GetLightDirection(lua_State* luaVM, CClientPointLights* light)
+std::variant<CLuaMultiReturn<float, float, float>, CVector> CLuaPointLightDefs::OOP_GetLightDirection(lua_State* luaVM, CClientPointLights* light)
 {
-    CVector vecDirection;
-    if (!CStaticFunctionDefinitions::GetLightDirection(light, vecDirection))
-        return false;
+    CVector direction = light->GetDirection();
 
     // Keep returning three floats when the caller assigns three results
     if (lua_ncallresult(luaVM) == 3)
-        return CLuaMultiReturn<float, float, float>(vecDirection.fX, vecDirection.fY, vecDirection.fZ);
+        return CLuaMultiReturn<float, float, float>(direction.fX, direction.fY, direction.fZ);
 
-    return vecDirection;
+    return direction;
 }
 
-int CLuaPointLightDefs::SetLightRadius(lua_State* luaVM)
+bool CLuaPointLightDefs::SetLightRadius(CClientPointLights* light, float radius)
 {
-    //  bool setLightRadius ( Light theLight, float radius )
-    CClientPointLights* pLight;
-    float               fRadius;
-
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadUserData(pLight);
-    argStream.ReadNumber(fRadius);
-
-    if (!argStream.HasErrors())
-    {
-        if (CStaticFunctionDefinitions::SetLightRadius(pLight, fRadius))
-        {
-            lua_pushboolean(luaVM, true);
-            return 1;
-        }
-    }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, SString("Bad argument @ '%s' [%s]", lua_tostring(luaVM, lua_upvalueindex(1)), *argStream.GetErrorMessage()));
-
-    lua_pushboolean(luaVM, false);
-    return 1;
+    light->SetRadius(radius);
+    return true;
 }
 
-int CLuaPointLightDefs::SetLightColor(lua_State* luaVM)
+bool CLuaPointLightDefs::SetLightColor(CClientPointLights* light, float red, float green, float blue)
 {
-    //  bool setLightColor ( light theLight, float r, float g, float b )
-    CClientPointLights* pLight;
-    float               fRed;
-    float               fGreen;
-    float               fBlue;
-
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadUserData(pLight);
-    argStream.ReadNumber(fRed);
-    argStream.ReadNumber(fGreen);
-    argStream.ReadNumber(fBlue);
-
-    if (!argStream.HasErrors())
-    {
-        SColorRGBA color(fRed, fGreen, fBlue, 0);
-        if (CStaticFunctionDefinitions::SetLightColor(pLight, color))
-        {
-            lua_pushboolean(luaVM, true);
-            return 1;
-        }
-    }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, SString("Bad argument @ '%s' [%s]", lua_tostring(luaVM, lua_upvalueindex(1)), *argStream.GetErrorMessage()));
-
-    lua_pushboolean(luaVM, false);
-    return 1;
+    light->SetColor(SColorRGBA(red, green, blue, 0));
+    return true;
 }
 
-int CLuaPointLightDefs::SetLightDirection(lua_State* luaVM)
+bool CLuaPointLightDefs::SetLightDirection(CClientPointLights* light, CVector direction)
 {
-    //  bool setLightDirection ( light theLight, float x, float y, float z )
-    CClientPointLights* pLight;
-    CVector             vecDirection;
-
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadUserData(pLight);
-    argStream.ReadVector3D(vecDirection);
-
-    if (!argStream.HasErrors())
-    {
-        if (CStaticFunctionDefinitions::SetLightDirection(pLight, vecDirection))
-        {
-            lua_pushboolean(luaVM, true);
-            return 1;
-        }
-    }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, SString("Bad argument @ '%s' [%s]", lua_tostring(luaVM, lua_upvalueindex(1)), *argStream.GetErrorMessage()));
-
-    lua_pushboolean(luaVM, false);
-    return 1;
+    light->SetDirection(direction);
+    return true;
 }
