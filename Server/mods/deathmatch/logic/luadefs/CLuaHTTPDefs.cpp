@@ -11,213 +11,99 @@
 
 #include "StdInc.h"
 #include "CLuaHTTPDefs.h"
-#include "CScriptArgReader.h"
 #include "CResourceHTMLItem.h"
+#include "lua/CLuaFunctionParser.h"
+
+CResourceHTMLItem* CLuaHTTPDefs::GetCurrentHTMLItem(lua_State* luaVM)
+{
+    CLuaMain* luaMain = m_pLuaManager->GetVirtualMachine(luaVM);
+    if (!luaMain)
+    {
+        m_pScriptDebugging->LogError(luaVM, lua_tostring(luaVM, lua_upvalueindex(1)));
+        return nullptr;
+    }
+
+    CResourceFile* file = luaMain->GetResourceFile();
+    if (!file || file->GetType() != CResourceHTMLItem::RESOURCE_FILE_TYPE_HTML)
+    {
+        m_pScriptDebugging->LogError(luaVM, "%s: Can only be used in HTML scripts", lua_tostring(luaVM, lua_upvalueindex(1)));
+        return nullptr;
+    }
+
+    return static_cast<CResourceHTMLItem*>(file);
+}
 
 void CLuaHTTPDefs::LoadFunctions(lua_State* luaVM)
 {
     // Register these funcs for that VM
-    lua_register(luaVM, "httpWrite", CLuaHTTPDefs::httpWrite);
-    lua_register(luaVM, "httpSetResponseHeader", CLuaHTTPDefs::httpSetResponseHeader);
-    lua_register(luaVM, "httpSetResponseCookie", CLuaHTTPDefs::httpSetResponseCookie);
-    lua_register(luaVM, "httpSetResponseCode", CLuaHTTPDefs::httpSetResponseCode);
-    lua_register(luaVM, "httpClear", CLuaHTTPDefs::httpClear);
-    lua_register(luaVM, "httpRequestLogin", CLuaHTTPDefs::httpRequestLogin);
+    lua_register(luaVM, "httpWrite", (ArgumentParserWarn<false, httpWrite>));
+    lua_register(luaVM, "httpSetResponseHeader", (ArgumentParserWarn<false, httpSetResponseHeader>));
+    lua_register(luaVM, "httpSetResponseCookie", (ArgumentParserWarn<false, httpSetResponseCookie>));
+    lua_register(luaVM, "httpSetResponseCode", (ArgumentParserWarn<false, httpSetResponseCode>));
+    lua_register(luaVM, "httpClear", (ArgumentParserWarn<false, httpClear>));
+    lua_register(luaVM, "httpRequestLogin", (ArgumentParserWarn<false, httpRequestLogin>));
 }
 
-int CLuaHTTPDefs::httpWrite(lua_State* luaVM)
+bool CLuaHTTPDefs::httpWrite(lua_State* luaVM, std::string data, std::optional<std::uint32_t> length)
 {
-    //  bool httpWrite ( string data [, int length] )
-    SString strData;
+    CResourceHTMLItem* html = GetCurrentHTMLItem(luaVM);
+    if (!html)
+        return false;
 
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadString(strData);
-
-    if (!argStream.HasErrors())
-    {
-        CLuaMain* pLuaMain = m_pLuaManager->GetVirtualMachine(luaVM);
-        if (pLuaMain)
-        {
-            CResourceFile* file = pLuaMain->GetResourceFile();
-            if (file && file->GetType() == CResourceHTMLItem::RESOURCE_FILE_TYPE_HTML)
-            {
-                CResourceHTMLItem* html = (CResourceHTMLItem*)file;
-                unsigned long      ulLength;
-                if (argStream.NextIsNumber())
-                    argStream.ReadNumber(ulLength);
-                else
-                    ulLength = strData.length();
-
-                html->AppendToPageBuffer(strData, ulLength);
-                lua_pushboolean(luaVM, true);
-                return 1;
-            }
-            else
-                m_pScriptDebugging->LogError(luaVM, "%s: Can only be used in HTML scripts", lua_tostring(luaVM, lua_upvalueindex(1)));
-        }
-        else
-            m_pScriptDebugging->LogError(luaVM, lua_tostring(luaVM, lua_upvalueindex(1)));
-    }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
-
-    lua_pushboolean(luaVM, false);
-    return 1;
+    const size_t pageLength = length ? static_cast<size_t>(*length) : data.size();
+    html->AppendToPageBuffer(data.c_str(), pageLength);
+    return true;
 }
 
-int CLuaHTTPDefs::httpSetResponseHeader(lua_State* luaVM)
+bool CLuaHTTPDefs::httpSetResponseHeader(lua_State* luaVM, std::string headerName, std::string headerValue)
 {
-    //  bool httpSetResponseHeader ( string headerName, string headerValue )
-    SString strHeaderName;
-    SString strHeaderValue;
+    CResourceHTMLItem* html = GetCurrentHTMLItem(luaVM);
+    if (!html)
+        return false;
 
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadString(strHeaderName);
-    argStream.ReadString(strHeaderValue);
-
-    if (!argStream.HasErrors())
-    {
-        CLuaMain* pLuaMain = m_pLuaManager->GetVirtualMachine(luaVM);
-        if (pLuaMain)
-        {
-            CResourceFile* file = pLuaMain->GetResourceFile();
-            if (file && file->GetType() == CResourceHTMLItem::RESOURCE_FILE_TYPE_HTML)
-            {
-                CResourceHTMLItem* html = (CResourceHTMLItem*)file;
-                html->SetResponseHeader(strHeaderName, strHeaderValue);
-                lua_pushboolean(luaVM, true);
-                return 1;
-            }
-            else
-                m_pScriptDebugging->LogError(luaVM, "%s: Can only be used in HTML scripts", lua_tostring(luaVM, lua_upvalueindex(1)));
-        }
-        else
-            m_pScriptDebugging->LogError(luaVM, lua_tostring(luaVM, lua_upvalueindex(1)));
-    }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
-
-    lua_pushboolean(luaVM, false);
-    return 1;
+    html->SetResponseHeader(headerName.c_str(), headerValue.c_str());
+    return true;
 }
 
-int CLuaHTTPDefs::httpSetResponseCookie(lua_State* luaVM)
+bool CLuaHTTPDefs::httpSetResponseCookie(lua_State* luaVM, std::string cookieName, std::string cookieValue)
 {
-    //  bool httpSetResponseCookie ( string cookieName, string cookieValue )
-    SString strCookieName;
-    SString strCookieValue;
+    CResourceHTMLItem* html = GetCurrentHTMLItem(luaVM);
+    if (!html)
+        return false;
 
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadString(strCookieName);
-    argStream.ReadString(strCookieValue);
-
-    if (!argStream.HasErrors())
-    {
-        CLuaMain* pLuaMain = m_pLuaManager->GetVirtualMachine(luaVM);
-        if (pLuaMain)
-        {
-            CResourceFile* file = pLuaMain->GetResourceFile();
-            if (file && file->GetType() == CResourceHTMLItem::RESOURCE_FILE_TYPE_HTML)
-            {
-                CResourceHTMLItem* html = (CResourceHTMLItem*)file;
-                html->SetResponseCookie(strCookieName, strCookieValue);
-                lua_pushboolean(luaVM, true);
-                return 1;
-            }
-            else
-                m_pScriptDebugging->LogError(luaVM, "%s: Can only be used in HTML scripts", lua_tostring(luaVM, lua_upvalueindex(1)));
-        }
-        else
-            m_pScriptDebugging->LogError(luaVM, lua_tostring(luaVM, lua_upvalueindex(1)));
-    }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
-
-    lua_pushboolean(luaVM, false);
-    return 1;
+    html->SetResponseCookie(cookieName.c_str(), cookieValue.c_str());
+    return true;
 }
 
-int CLuaHTTPDefs::httpSetResponseCode(lua_State* luaVM)
+bool CLuaHTTPDefs::httpSetResponseCode(lua_State* luaVM, std::uint32_t code)
 {
-    //  bool httpSetResponseCode ( int code )
-    unsigned int uiResponseCode;
+    CResourceHTMLItem* html = GetCurrentHTMLItem(luaVM);
+    if (!html)
+        return false;
 
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadNumber(uiResponseCode);
-
-    if (!argStream.HasErrors())
-    {
-        CLuaMain* pLuaMain = m_pLuaManager->GetVirtualMachine(luaVM);
-        if (pLuaMain)
-        {
-            CResourceFile* file = pLuaMain->GetResourceFile();
-            if (file && file->GetType() == CResourceHTMLItem::RESOURCE_FILE_TYPE_HTML)
-            {
-                CResourceHTMLItem* html = (CResourceHTMLItem*)file;
-                html->SetResponseCode(uiResponseCode);
-                lua_pushboolean(luaVM, true);
-                return 1;
-            }
-            else
-                m_pScriptDebugging->LogError(luaVM, "%s: Can only be used in HTML scripts", lua_tostring(luaVM, lua_upvalueindex(1)));
-        }
-        else
-            m_pScriptDebugging->LogError(luaVM, lua_tostring(luaVM, lua_upvalueindex(1)));
-    }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
-
-    lua_pushboolean(luaVM, false);
-    return 1;
+    html->SetResponseCode(static_cast<int>(code));
+    return true;
 }
 
-int CLuaHTTPDefs::httpClear(lua_State* luaVM)
+bool CLuaHTTPDefs::httpClear(lua_State* luaVM)
 {
-    //  bool httpClear ( )
+    CResourceHTMLItem* html = GetCurrentHTMLItem(luaVM);
+    if (!html)
+        return false;
 
-    CLuaMain* pLuaMain = m_pLuaManager->GetVirtualMachine(luaVM);
-    if (pLuaMain)
-    {
-        CResourceFile* file = pLuaMain->GetResourceFile();
-        if (file && file->GetType() == CResourceHTMLItem::RESOURCE_FILE_TYPE_HTML)
-        {
-            CResourceHTMLItem* html = (CResourceHTMLItem*)file;
-            html->ClearPageBuffer();
-            lua_pushboolean(luaVM, true);
-            return 1;
-        }
-        else
-            m_pScriptDebugging->LogError(luaVM, "%s: Can only be used in HTML scripts", lua_tostring(luaVM, lua_upvalueindex(1)));
-    }
-    else
-        m_pScriptDebugging->LogError(luaVM, lua_tostring(luaVM, lua_upvalueindex(1)));
-    lua_pushboolean(luaVM, false);
-    return 1;
+    html->ClearPageBuffer();
+    return true;
 }
 
-int CLuaHTTPDefs::httpRequestLogin(lua_State* luaVM)
+bool CLuaHTTPDefs::httpRequestLogin(lua_State* luaVM)
 {
-    //  bool httpRequestLogin ( )
-    CLuaMain* pLuaMain = m_pLuaManager->GetVirtualMachine(luaVM);
-    if (pLuaMain)
-    {
-        CResourceFile* file = pLuaMain->GetResourceFile();
-        if (file && file->GetType() == CResourceHTMLItem::RESOURCE_FILE_TYPE_HTML)
-        {
-            CResourceHTMLItem* html = (CResourceHTMLItem*)file;
+    CResourceHTMLItem* html = GetCurrentHTMLItem(luaVM);
+    if (!html)
+        return false;
 
-            char szName[255];
-            sprintf(szName, "Basic realm=\"%s\"", m_pMainConfig->GetServerName().c_str());
-            html->SetResponseHeader("WWW-Authenticate", szName);
-            html->SetResponseCode(401);
-            lua_pushboolean(luaVM, true);
-            return 1;
-        }
-        else
-            m_pScriptDebugging->LogError(luaVM, "%s: Can only be used in HTML scripts", lua_tostring(luaVM, lua_upvalueindex(1)));
-    }
-    else
-        m_pScriptDebugging->LogError(luaVM, lua_tostring(luaVM, lua_upvalueindex(1)));
-    lua_pushboolean(luaVM, false);
-    return 1;
+    char szName[255];
+    sprintf(szName, "Basic realm=\"%s\"", m_pMainConfig->GetServerName().c_str());
+    html->SetResponseHeader("WWW-Authenticate", szName);
+    html->SetResponseCode(401);
+    return true;
 }
