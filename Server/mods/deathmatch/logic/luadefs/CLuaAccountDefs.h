@@ -11,6 +11,9 @@
 
 #pragma once
 #include "CLuaDefs.h"
+#include "lua/CLuaMultiReturn.h"
+#include <unordered_map>
+#include <variant>
 
 class CLuaAccountDefs : public CLuaDefs
 {
@@ -19,34 +22,33 @@ public:
     static void AddClass(lua_State* luaVM);
 
     // Log in/out
-    LUA_DECLARE(LogIn);
-    LUA_DECLARE(LogOut);
+    static bool LogIn(CPlayer* player, CAccount* account, std::string password);
+    static bool LogOut(CPlayer* player);
 
     // Account get funcs
-    LUA_DECLARE(GetAccount);
-    LUA_DECLARE(GetAccounts);
-    LUA_DECLARE(GetAccountName);
-
-    static std::string GetAccountType(CAccount* pAccount);
-
-    LUA_DECLARE(GetAccountPlayer);
-    LUA_DECLARE(IsGuestAccount);
-    LUA_DECLARE(GetAccountData);
-    LUA_DECLARE(GetAllAccountData);
-    LUA_DECLARE(GetAccountsByData);
-    LUA_DECLARE(GetAccountSerial);
-    LUA_DECLARE(GetAccountsBySerial);
-    LUA_DECLARE(GetAccountID);
-    LUA_DECLARE(GetAccountByID);
-    LUA_DECLARE(GetAccountIP);
-    LUA_DECLARE(GetAccountsByIP);
+    static std::variant<CAccount*, bool>                 GetAccount(std::string name, std::optional<std::string> password, std::optional<bool> caseSensitive);
+    static std::vector<CAccount*>                        GetAccounts();
+    static std::variant<std::string, bool>               GetAccountName(CAccount* account);
+    static std::string                                   GetAccountType(CAccount* account);
+    static std::variant<CElement*, bool>                 GetAccountPlayer(CAccount* account);
+    static bool                                          IsGuestAccount(CAccount* account) noexcept;
+    static std::variant<CLuaArgument, bool>              GetAccountData(CAccount* account, std::string key);
+    static std::unordered_map<std::string, CLuaArgument> GetAllAccountData(CAccount* account);
+    static std::vector<CAccount*>                        GetAccountsByData(std::string dataName, std::string value);
+    static std::variant<std::string, bool>               GetAccountSerial(CAccount* account);
+    static std::vector<CAccount*>                        GetAccountsBySerial(std::string serial);
+    static std::variant<int, bool>                       GetAccountID(CAccount* account);
+    static std::variant<CAccount*, bool>                 GetAccountByID(int accountID);
+    static std::variant<std::string, bool>               GetAccountIP(CAccount* account);
+    static std::vector<CAccount*>                        GetAccountsByIP(std::string ip);
 
     // Account set funcs
-    LUA_DECLARE(AddAccount);
-    LUA_DECLARE(RemoveAccount);
-    LUA_DECLARE(SetAccountName);
-    LUA_DECLARE(SetAccountPassword);
-    LUA_DECLARE(SetAccountData);
-    LUA_DECLARE(CopyAccountData);
+    static std::variant<CAccount*, CLuaMultiReturn<bool, std::string>> AddAccount(std::string name, std::string password,
+                                                                                  std::optional<bool> allowCaseVariations);
+    static bool                                                        RemoveAccount(CAccount* account);
+    static bool SetAccountName(CAccount* account, std::string newName, std::optional<bool> allowCaseVariations);
+    static bool SetAccountPassword(CAccount* account, std::string password, std::optional<CAccountPassword::EAccountPasswordType> passwordType);
+    static bool SetAccountData(CAccount* account, std::string key, CLuaArgument value);
+    static bool CopyAccountData(CAccount* account, CAccount* fromAccount);
     static bool SetAccountSerial(CAccount* account, std::string serial) noexcept;
 };

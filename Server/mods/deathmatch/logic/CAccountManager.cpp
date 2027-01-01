@@ -867,86 +867,58 @@ bool CAccountManager::CopyAccountData(CAccount* pFromAccount, CAccount* pToAccou
 
 bool CAccountManager::GetAllAccountData(CAccount* pAccount, lua_State* pLua)
 {
+    const auto data = GetAllAccountDataMap(pAccount);
+    for (const auto& [key, value] : data)
+    {
+        lua_pushstring(pLua, key.c_str());
+        value.Push(pLua);
+        lua_settable(pLua, -3);
+    }
+
+    return !data.empty() || !pAccount->IsRegistered();
+}
+
+static CLuaArgument CreateLuaArgumentFromAccountData(const char* value, int type)
+{
+    CLuaArgument argument;
+
+    if (type == LUA_TNUMBER)
+        argument.ReadNumber(strtod(value, nullptr));
+    else
+        argument.ReadString(value ? value : "");
+
+    return argument;
+}
+
+// Used by the new Lua argument parser, which builds the result table from C++ values
+std::unordered_map<std::string, CLuaArgument> CAccountManager::GetAllAccountDataMap(CAccount* pAccount)
+{
+    std::unordered_map<std::string, CLuaArgument> data;
+
     if (!pAccount->IsRegistered())
     {
         for (const auto& iter : *pAccount)
-        {
-            if (iter.second.GetType() == LUA_TNIL)
-            {
-                lua_pushstring(pLua, iter.second.GetKey().c_str());
-                lua_pushnil(pLua);
-                lua_settable(pLua, -3);
-            }
-            if (iter.second.GetType() == LUA_TBOOLEAN)
-            {
-                lua_pushstring(pLua, iter.second.GetKey().c_str());
-                lua_pushboolean(pLua, iter.second.GetStrValue() == "true");
-                lua_settable(pLua, -3);
-            }
-            if (iter.second.GetType() == LUA_TNUMBER)
-            {
-                lua_pushstring(pLua, iter.second.GetKey().c_str());
-                lua_pushnumber(pLua, strtod(iter.second.GetStrValue().c_str(), NULL));
-                lua_settable(pLua, -3);
-            }
-            else
-            {
-                lua_pushstring(pLua, iter.second.GetKey().c_str());
-                lua_pushstring(pLua, iter.second.GetStrValue().c_str());
-                lua_settable(pLua, -3);
-            }
-        }
-        return true;
+            data.emplace(iter.second.GetKey(), CreateLuaArgumentFromAccountData(iter.second.GetStrValue().c_str(), iter.second.GetType()));
+
+        return data;
     }
 
     // Get the user ID
     int iUserID = pAccount->GetID();
     // create a new registry result for the query return
     CRegistryResult result;
-    SString         strKey;
 
     // Select the value and type from the database where the user is our user and the key is the required key
     m_pDatabaseManager->QueryWithResultf(m_hDbConnection, &result, "SELECT key,value,type from userdata where userid=?", SQLITE_INTEGER, iUserID);
 
-    // Do we have any results?
-    if (result->nRows <= 0)
-        return false;
-
     // Loop through until i is the same as the number of rows
     for (const auto& row : result->Data)
     {
-        // Get our key
-        strKey = reinterpret_cast<const char*>(row[0].pVal);
-        // Get our type
-        int iType = static_cast<int>(row[2].nVal);
-        // Account data is stored as text so we don't need to check what type it is just return it
-        if (iType == LUA_TNIL)
-        {
-            lua_pushstring(pLua, strKey);
-            lua_pushnil(pLua);
-            lua_settable(pLua, -3);
-        }
-        if (iType == LUA_TBOOLEAN)
-        {
-            SString strResult = (const char*)row[1].pVal;
-            lua_pushstring(pLua, strKey);
-            lua_pushboolean(pLua, strResult == "true");
-            lua_settable(pLua, -3);
-        }
-        if (iType == LUA_TNUMBER)
-        {
-            lua_pushstring(pLua, strKey);
-            lua_pushnumber(pLua, strtod((const char*)row[1].pVal, NULL));
-            lua_settable(pLua, -3);
-        }
-        else
-        {
-            lua_pushstring(pLua, strKey);
-            lua_pushstring(pLua, ((const char*)row[1].pVal));
-            lua_settable(pLua, -3);
-        }
+        data.emplace(reinterpret_cast<const char*>(row[0].pVal),
+                     CreateLuaArgumentFromAccountData(reinterpret_cast<const char*>(row[1].pVal), static_cast<int>(row[2].nVal)));
     }
-    return true;
+
+    return data;
 }
 
 void CAccountManager::GetAccountsBySerial(const SString& strSerial, std::vector<CAccount*>& outAccounts)

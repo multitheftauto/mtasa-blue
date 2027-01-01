@@ -11,41 +11,40 @@
 
 #include "StdInc.h"
 #include "CLuaAccountDefs.h"
-#include "CStaticFunctionDefinitions.h"
-#include "CScriptArgReader.h"
+#include "lua/CLuaFunctionParser.h"
 
 void CLuaAccountDefs::LoadFunctions()
 {
     constexpr static const std::pair<const char*, lua_CFunction> functions[]{
         // Log in/out funcs
-        {"logIn", LogIn},
-        {"logOut", LogOut},
+        {"logIn", ArgumentParserWarn<false, LogIn>},
+        {"logOut", ArgumentParserWarn<false, LogOut>},
 
         // Account get functions
-        {"getAccountName", GetAccountName},
+        {"getAccountName", ArgumentParserWarn<false, GetAccountName>},
         {"getAccountType", ArgumentParser<GetAccountType>},
-        {"getAccountPlayer", GetAccountPlayer},
-        {"isGuestAccount", IsGuestAccount},
-        {"getAccountData", GetAccountData},
-        {"getAllAccountData", GetAllAccountData},
-        {"getAccount", GetAccount},
-        {"getAccounts", GetAccounts},
-        {"getAccountsByData", GetAccountsByData},
-        {"getAccountSerial", GetAccountSerial},
-        {"getAccountsBySerial", GetAccountsBySerial},
-        {"getAccountID", GetAccountID},
-        {"getAccountByID", GetAccountByID},
-        {"getAccountIP", GetAccountIP},
-        {"getAccountsByIP", GetAccountsByIP},
+        {"getAccountPlayer", ArgumentParserWarn<false, GetAccountPlayer>},
+        {"isGuestAccount", ArgumentParserWarn<false, IsGuestAccount>},
+        {"getAccountData", ArgumentParserWarn<false, GetAccountData>},
+        {"getAllAccountData", ArgumentParserWarn<false, GetAllAccountData>},
+        {"getAccount", ArgumentParserWarn<false, GetAccount>},
+        {"getAccounts", ArgumentParserWarn<false, GetAccounts>},
+        {"getAccountsByData", ArgumentParserWarn<false, GetAccountsByData>},
+        {"getAccountSerial", ArgumentParserWarn<false, GetAccountSerial>},
+        {"getAccountsBySerial", ArgumentParserWarn<false, GetAccountsBySerial>},
+        {"getAccountID", ArgumentParserWarn<false, GetAccountID>},
+        {"getAccountByID", ArgumentParserWarn<false, GetAccountByID>},
+        {"getAccountIP", ArgumentParserWarn<false, GetAccountIP>},
+        {"getAccountsByIP", ArgumentParserWarn<false, GetAccountsByIP>},
 
         // Account set functions
-        {"addAccount", AddAccount},
-        {"removeAccount", RemoveAccount},
-        {"setAccountPassword", SetAccountPassword},
+        {"addAccount", ArgumentParserWarn<false, AddAccount>},
+        {"removeAccount", ArgumentParserWarn<false, RemoveAccount>},
+        {"setAccountPassword", ArgumentParserWarn<false, SetAccountPassword>},
         {"setAccountSerial", ArgumentParser<SetAccountSerial>},
-        {"setAccountData", SetAccountData},
-        {"setAccountName", SetAccountName},
-        {"copyAccountData", CopyAccountData},
+        {"setAccountData", ArgumentParserWarn<false, SetAccountData>},
+        {"setAccountName", ArgumentParserWarn<false, SetAccountName>},
+        {"copyAccountData", ArgumentParserWarn<false, CopyAccountData>},
     };
 
     // Add functions
@@ -86,43 +85,29 @@ void CLuaAccountDefs::AddClass(lua_State* luaVM)
 
     lua_classvariable(luaVM, "serial", "setAccountSerial", "getAccountSerial");
     lua_classvariable(luaVM, "name", "setAccountName", "getAccountName");
-    lua_classvariable(luaVM, "id", NULL, "getAccountID");
-    lua_classvariable(luaVM, "ip", NULL, "getAccountIP");
-    lua_classvariable(luaVM, "player", NULL, "getAccountPlayer");
-    lua_classvariable(luaVM, "guest", NULL, "isGuestAccount");
-    lua_classvariable(luaVM, "password", "setAccountPassword", NULL);
-    lua_classvariable(luaVM, "data", NULL, "getAllAccountData");
+    lua_classvariable(luaVM, "id", nullptr, "getAccountID");
+    lua_classvariable(luaVM, "ip", nullptr, "getAccountIP");
+    lua_classvariable(luaVM, "player", nullptr, "getAccountPlayer");
+    lua_classvariable(luaVM, "guest", nullptr, "isGuestAccount");
+    lua_classvariable(luaVM, "password", "setAccountPassword", nullptr);
+    lua_classvariable(luaVM, "data", nullptr, "getAllAccountData");
 
     lua_registerclass(luaVM, "Account");
 }
 
-int CLuaAccountDefs::GetAccountName(lua_State* luaVM)
+std::variant<std::string, bool> CLuaAccountDefs::GetAccountName(CAccount* account)
 {
     //  string getAccountName ( account theAccount )
-    CAccount* pAccount;
+    const std::string name = account->GetName();
+    if (name.empty())
+        return false;
 
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadUserData(pAccount);
-
-    if (!argStream.HasErrors())
-    {
-        std::string strName = pAccount->GetName();
-        if (!strName.empty())
-        {
-            lua_pushstring(luaVM, strName.c_str());
-            return 1;
-        }
-    }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
-
-    lua_pushboolean(luaVM, false);
-    return 1;
+    return name;
 }
 
-std::string CLuaAccountDefs::GetAccountType(CAccount* pAccount)
+std::string CLuaAccountDefs::GetAccountType(CAccount* account)
 {
-    switch (pAccount->GetType())
+    switch (account->GetType())
     {
         case EAccountType::Guest:
             return "guest";
@@ -135,549 +120,250 @@ std::string CLuaAccountDefs::GetAccountType(CAccount* pAccount)
     }
 }
 
-int CLuaAccountDefs::GetAccountPlayer(lua_State* luaVM)
+std::variant<CElement*, bool> CLuaAccountDefs::GetAccountPlayer(CAccount* account)
 {
     //  player getAccountPlayer ( account theAccount )
-    CAccount* pAccount;
+    CClient* client = account->GetClient();
+    if (!client)
+        return false;
 
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadUserData(pAccount);
-
-    if (!argStream.HasErrors())
-    {
-        CClient* pClient = CStaticFunctionDefinitions::GetAccountPlayer(pAccount);
-        if (pClient)
-        {
-            lua_pushelement(luaVM, pClient->GetElement());
-            return 1;
-        }
-    }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
-
-    lua_pushboolean(luaVM, false);
-    return 1;
+    return client->GetElement();
 }
 
-int CLuaAccountDefs::IsGuestAccount(lua_State* luaVM)
+bool CLuaAccountDefs::IsGuestAccount(CAccount* account) noexcept
 {
     //  bool isGuestAccount ( account theAccount )
-    CAccount* pAccount;
-
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadUserData(pAccount);
-
-    if (!argStream.HasErrors())
-    {
-        bool bGuest;
-        if (CStaticFunctionDefinitions::IsGuestAccount(pAccount, bGuest))
-        {
-            lua_pushboolean(luaVM, bGuest);
-            return 1;
-        }
-    }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
-
-    lua_pushboolean(luaVM, false);
-    return 1;
+    return !account->IsRegistered();
 }
 
-int CLuaAccountDefs::GetAccountData(lua_State* luaVM)
+std::variant<CLuaArgument, bool> CLuaAccountDefs::GetAccountData(CAccount* account, std::string key)
 {
     //  string getAccountData ( account theAccount, string key )
-    CAccount* pAccount;
-    SString   strKey;
+    if (auto argument = m_pAccountManager->GetAccountData(account, key.c_str()))
+        return *argument;
 
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadUserData(pAccount);
-    argStream.ReadString(strKey);
-
-    if (!argStream.HasErrors())
-    {
-        auto pArgument = CStaticFunctionDefinitions::GetAccountData(pAccount, strKey);
-        if (pArgument)
-        {
-            pArgument->Push(luaVM);
-            return 1;
-        }
-    }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
-
-    lua_pushboolean(luaVM, false);
-    return 1;
+    return false;
 }
 
-int CLuaAccountDefs::GetAllAccountData(lua_State* luaVM)
+std::unordered_map<std::string, CLuaArgument> CLuaAccountDefs::GetAllAccountData(CAccount* account)
 {
     //  string getAllAccountData ( account theAccount )
-    CAccount*        pAccount;
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadUserData(pAccount);
-    if (!argStream.HasErrors())
-    {
-        lua_newtable(luaVM);
-        CStaticFunctionDefinitions::GetAllAccountData(luaVM, pAccount);
-        return 1;
-    }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
-
-    lua_pushboolean(luaVM, false);
-    return 1;
+    return m_pAccountManager->GetAllAccountDataMap(account);
 }
 
-int CLuaAccountDefs::GetAccount(lua_State* luaVM)
+std::variant<CAccount*, bool> CLuaAccountDefs::GetAccount(std::string name, std::optional<std::string> password, std::optional<bool> caseSensitive)
 {
     //  account getAccount ( string username, [ string password ] )
-    SString strName;
-    SString strPassword;
-    bool    bUsePassword = false;
-    bool    bCaseSensitive;
+    CAccount* account = m_pAccountManager->Get(name.c_str(), password ? password->c_str() : nullptr, caseSensitive.value_or(true));
+    if (!account || (password && !account->IsPassword(*password)))
+        return false;
 
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadString(strName);
-
-    if (!argStream.NextIsNil() && !argStream.NextIsNone())
-    {
-        argStream.ReadString(strPassword);
-        bUsePassword = true;
-    }
-    else
-        argStream.Skip(1);
-
-    argStream.ReadBool(bCaseSensitive, true);
-
-    if (!argStream.HasErrors())
-    {
-        CAccount* pAccount = CStaticFunctionDefinitions::GetAccount(strName, bUsePassword ? strPassword.c_str() : NULL, bCaseSensitive);
-        if (pAccount)
-        {
-            lua_pushaccount(luaVM, pAccount);
-            return 1;
-        }
-    }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
-
-    lua_pushboolean(luaVM, false);
-    return 1;
+    return account;
 }
 
-int CLuaAccountDefs::GetAccounts(lua_State* luaVM)
+std::vector<CAccount*> CLuaAccountDefs::GetAccounts()
 {
-    lua_newtable(luaVM);
-    CStaticFunctionDefinitions::GetAccounts(luaVM);
-    return 1;
-}
+    std::vector<CAccount*> accounts;
 
-int CLuaAccountDefs::GetAccountsByData(lua_State* luaVM)
-{
-    //  table GetAccountsByData ( string dataName, string value )
-    SString dataName;
-    SString value;
-
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadString(dataName);
-    argStream.ReadString(value);
-
-    if (!argStream.HasErrors())
+    for (auto iter = m_pAccountManager->IterBegin(); iter != m_pAccountManager->IterEnd(); ++iter)
     {
-        lua_newtable(luaVM);
-        std::vector<CAccount*> accounts;
-
-        CStaticFunctionDefinitions::GetAccountsByData(dataName, value, accounts);
-        for (unsigned int i = 0; i < accounts.size(); ++i)
-        {
-            lua_pushnumber(luaVM, i + 1);
-            lua_pushaccount(luaVM, accounts[i]);
-            lua_settable(luaVM, -3);
-        }
-        return 1;
+        CAccount* account = *iter;
+        if (account->IsRegistered() && !account->IsConsoleAccount())
+            accounts.emplace_back(account);
     }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
 
-    lua_pushboolean(luaVM, false);
-    return 1;
+    return accounts;
 }
 
-int CLuaAccountDefs::GetAccountSerial(lua_State* luaVM)
+std::vector<CAccount*> CLuaAccountDefs::GetAccountsByData(std::string dataName, std::string value)
+{
+    //  table getAccountsByData ( string dataName, string value )
+    std::vector<CAccount*> accounts;
+    m_pAccountManager->GetAccountsByData(dataName, value, accounts);
+
+    return accounts;
+}
+
+std::variant<std::string, bool> CLuaAccountDefs::GetAccountSerial(CAccount* account)
 {
     //  string getAccountSerial ( account theAccount )
-    CAccount* pAccount;
+    if (!account->IsRegistered())
+        return false;
 
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadUserData(pAccount);
-
-    if (!argStream.HasErrors())
-    {
-        SString strSerial;
-        if (CStaticFunctionDefinitions::GetAccountSerial(pAccount, strSerial))
-        {
-            lua_pushstring(luaVM, strSerial);
-            return 1;
-        }
-    }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
-
-    lua_pushboolean(luaVM, false);
-    return 1;
+    return account->GetSerial();
 }
 
-int CLuaAccountDefs::GetAccountsBySerial(lua_State* luaVM)
+std::vector<CAccount*> CLuaAccountDefs::GetAccountsBySerial(std::string serial)
 {
     //  table getAccountsBySerial ( string serial )
-    SString strSerial;
+    std::vector<CAccount*> accounts;
+    m_pAccountManager->GetAccountsBySerial(serial, accounts);
 
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadString(strSerial);
-
-    if (!argStream.HasErrors())
-    {
-        lua_newtable(luaVM);
-        std::vector<CAccount*> accounts;
-
-        CStaticFunctionDefinitions::GetAccountsBySerial(strSerial, accounts);
-        for (unsigned int i = 0; i < accounts.size(); ++i)
-        {
-            lua_pushnumber(luaVM, i + 1);
-            lua_pushaccount(luaVM, accounts[i]);
-            lua_settable(luaVM, -3);
-        }
-        return 1;
-    }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
-
-    lua_pushboolean(luaVM, false);
-    return 1;
+    return accounts;
 }
 
-int CLuaAccountDefs::GetAccountIP(lua_State* luaVM)
-{
-    //  string getAccountSerial ( account theAccount )
-    CAccount* pAccount;
-
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadUserData(pAccount);
-
-    if (!argStream.HasErrors())
-    {
-        SString strIP;
-        if (CStaticFunctionDefinitions::GetAccountIP(pAccount, strIP))
-        {
-            lua_pushstring(luaVM, strIP);
-            return 1;
-        }
-    }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
-
-    lua_pushboolean(luaVM, false);
-    return 1;
-}
-
-int CLuaAccountDefs::GetAccountsByIP(lua_State* luaVM)
-{
-    // table getAccountsByIP ( string ip )
-    SString strIP;
-
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadString(strIP);
-
-    if (!argStream.HasErrors())
-    {
-        lua_newtable(luaVM);
-        std::vector<CAccount*> accounts;
-
-        CStaticFunctionDefinitions::GetAccountsByIP(strIP, accounts);
-        for (unsigned int i = 0; i < accounts.size(); ++i)
-        {
-            lua_pushnumber(luaVM, i + 1);
-            lua_pushaccount(luaVM, accounts[i]);
-            lua_settable(luaVM, -3);
-        }
-        return 1;
-    }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
-
-    lua_pushboolean(luaVM, false);
-    return 1;
-}
-
-int CLuaAccountDefs::GetAccountID(lua_State* luaVM)
+std::variant<int, bool> CLuaAccountDefs::GetAccountID(CAccount* account)
 {
     // int getAccountID ( account theAccount )
-    CAccount* pAccount;
+    if (!account->IsRegistered())
+        return false;
 
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadUserData(pAccount);
-
-    if (!argStream.HasErrors())
-    {
-        int ID;
-        if (CStaticFunctionDefinitions::GetAccountID(pAccount, ID))
-        {
-            lua_pushnumber(luaVM, ID);
-            return 1;
-        }
-    }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
-
-    lua_pushboolean(luaVM, false);
-    return 1;
+    return account->GetID();
 }
 
-int CLuaAccountDefs::GetAccountByID(lua_State* luaVM)
+std::variant<CAccount*, bool> CLuaAccountDefs::GetAccountByID(int accountID)
 {
     // account getAccountByID ( int ID )
-    int ID;
+    CAccount* account = m_pAccountManager->GetAccountByID(accountID);
+    if (!account)
+        return false;
 
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadNumber(ID);
-
-    if (!argStream.HasErrors())
-    {
-        CAccount* account;
-        if (CStaticFunctionDefinitions::GetAccountByID(ID, account) && account)
-        {
-            lua_pushaccount(luaVM, account);
-            return 1;
-        }
-    }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
-
-    lua_pushboolean(luaVM, false);
-    return 1;
+    return account;
 }
 
-int CLuaAccountDefs::AddAccount(lua_State* luaVM)
+std::variant<std::string, bool> CLuaAccountDefs::GetAccountIP(CAccount* account)
+{
+    //  string getAccountIP ( account theAccount )
+    if (!account->IsRegistered())
+        return false;
+
+    return account->GetIP();
+}
+
+std::vector<CAccount*> CLuaAccountDefs::GetAccountsByIP(std::string ip)
+{
+    //  table getAccountsByIP ( string ip )
+    std::vector<CAccount*> accounts;
+    m_pAccountManager->GetAccountsByIP(ip, accounts);
+
+    return accounts;
+}
+
+std::variant<CAccount*, CLuaMultiReturn<bool, std::string>> CLuaAccountDefs::AddAccount(std::string name, std::string password,
+                                                                                        std::optional<bool> allowCaseVariations)
 {
     //  account addAccount ( string name, string pass[, bool allowCaseVariations = false ] )
-    SString strName;
-    SString strPassword;
-    bool    bAllowCaseVariations;
-
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadString(strName);
-    argStream.ReadString(strPassword);
-    argStream.ReadBool(bAllowCaseVariations, false);
-
-    SString strError;
-    if (!argStream.HasErrors())
+    if (!allowCaseVariations.value_or(false))
     {
-        CAccount* pAccount;
-        if ((pAccount = CStaticFunctionDefinitions::AddAccount(strName, strPassword, bAllowCaseVariations, strError)))
-        {
-            lua_pushaccount(luaVM, pAccount);
-            return 1;
-        }
+        std::string caseVariation = m_pAccountManager->GetActiveCaseVariation(name);
+        if (!caseVariation.empty())
+            return CLuaMultiReturn<bool, std::string>(false, "Already an account using a case variation of that name ('" + caseVariation + "')");
     }
 
-    if (argStream.HasErrors())
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
+    if (m_pAccountManager->Get(name.c_str()) != nullptr)
+        return CLuaMultiReturn<bool, std::string>(false, "Account already exists");
 
-    lua_pushboolean(luaVM, false);
-    lua_pushstring(luaVM, strError);
-    return 2;
+    if (!CAccountManager::IsValidNewAccountName(name))
+        return CLuaMultiReturn<bool, std::string>(false, "Name invalid");
+
+    if (!CAccountManager::IsValidNewPassword(password))
+        return CLuaMultiReturn<bool, std::string>(false, "Password invalid");
+
+    CAccount* account = m_pAccountManager->AddNewPlayerAccount(name, password);
+    if (!account)
+        return CLuaMultiReturn<bool, std::string>(false, "");
+
+    return account;
 }
 
-int CLuaAccountDefs::RemoveAccount(lua_State* luaVM)
+bool CLuaAccountDefs::RemoveAccount(CAccount* account)
 {
     //  bool removeAccount ( account theAccount )
-    CAccount* pAccount;
+    if (!account->IsRegistered())
+        return false;
 
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadUserData(pAccount);
-
-    if (!argStream.HasErrors())
+    if (CClient* client = account->GetClient())
     {
-        if (CStaticFunctionDefinitions::RemoveAccount(pAccount))
-        {
-            lua_pushboolean(luaVM, true);
-            return 1;
-        }
+        if (!m_pAccountManager->LogOut(client, nullptr))
+            throw LuaFunctionError("Unable to remove account as unable to log out client. (Maybe onPlayerLogout is cancelled)");
 
-        CClient* pClient = pAccount->GetClient();
-        if (pClient)
-            argStream.SetCustomError("Unable to remove account as unable to log out client. (Maybe onPlayerLogout is cancelled)");
+        client->SendEcho("You were logged out of your account due to it being deleted");
     }
-    if (argStream.HasErrors())
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
 
-    lua_pushboolean(luaVM, false);
-    return 1;
+    return m_pAccountManager->RemoveAccount(account);
+}
+
+bool CLuaAccountDefs::SetAccountName(CAccount* account, std::string newName, std::optional<bool> allowCaseVariations)
+{
+    //  bool setAccountName ( account theAccount, string name[, bool allowCaseVariations = false ] )
+    if (newName.empty() || !account->IsRegistered())
+        return false;
+
+    if (!allowCaseVariations.value_or(false) && !m_pAccountManager->GetActiveCaseVariation(newName).empty())
+        return false;
+
+    if (m_pAccountManager->Get(newName.c_str()) != nullptr || !CAccountManager::IsValidNewAccountName(newName))
+        return false;
+
+    CLuaArguments arguments;
+    arguments.PushAccount(account);
+    arguments.PushString(account->GetName());
+    arguments.PushString(newName);
+    if (!m_pRootElement->CallEvent("onAccountNameChange", arguments))
+        return false;
+
+    account->SetName(newName);
+
+    return true;
+}
+
+bool CLuaAccountDefs::SetAccountPassword(CAccount* account, std::string password, std::optional<CAccountPassword::EAccountPasswordType> passwordType)
+{
+    //  bool setAccountPassword ( account theAccount, string password )
+    if (password.empty() || !account->IsRegistered())
+        return false;
+
+    const CAccountPassword::EAccountPasswordType type = passwordType.value_or(CAccountPassword::PLAINTEXT);
+
+    if (!((type == CAccountPassword::PLAINTEXT && CAccountManager::IsValidNewPassword(password)) ||
+          (type == CAccountPassword::MD5 && password.length() == 32) || (type == CAccountPassword::SHA256 && password.length() == 64 + 32 + 1)))
+        return false;
+
+    account->SetPassword(password);
+
+    return true;
+}
+
+bool CLuaAccountDefs::SetAccountData(CAccount* account, std::string key, CLuaArgument value)
+{
+    //  bool setAccountData ( account theAccount, string key, string value )
+    SString argumentAsString;
+    value.GetAsString(argumentAsString);
+
+    CLuaArguments arguments;
+    arguments.PushAccount(account);
+    arguments.PushString(key);
+    arguments.PushString(argumentAsString);
+    if (!m_pRootElement->CallEvent("onAccountDataChange", arguments))
+        return false;
+
+    return m_pAccountManager->SetAccountData(account, key.c_str(), argumentAsString, value.GetType());
+}
+
+bool CLuaAccountDefs::CopyAccountData(CAccount* account, CAccount* fromAccount)
+{
+    //  bool copyAccountData ( account theAccount, account fromAccount )
+    m_pAccountManager->CopyAccountData(fromAccount, account);
+
+    return true;
 }
 
 bool CLuaAccountDefs::SetAccountSerial(CAccount* account, std::string serial) noexcept
 {
-    return CStaticFunctionDefinitions::SetAccountSerial(account, serial);
+    if (account && account->IsRegistered())
+        return account->SetAccountSerial(serial);
+
+    return false;
 }
 
-int CLuaAccountDefs::SetAccountName(lua_State* luaVM)
-{
-    // bool setAccountPassword ( account theAccount, string name[, bool allowCaseVariations = false ] )
-    CAccount* pAccount;
-    SString   strNewName;
-    bool      bAllowCaseVariations;
-
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadUserData(pAccount);
-    argStream.ReadString(strNewName);
-    argStream.ReadBool(bAllowCaseVariations, false);
-
-    SString strError;
-    if (!argStream.HasErrors())
-    {
-        if (CStaticFunctionDefinitions::SetAccountName(pAccount, strNewName, bAllowCaseVariations, strError))
-        {
-            lua_pushboolean(luaVM, true);
-            return 1;
-        }
-    }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
-    lua_pushboolean(luaVM, false);
-    return 1;
-}
-
-int CLuaAccountDefs::SetAccountPassword(lua_State* luaVM)
-{
-    //  bool setAccountPassword ( account theAccount, string password )
-    CAccount*                              pAccount;
-    SString                                strPassword;
-    CAccountPassword::EAccountPasswordType ePasswordType;
-
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadUserData(pAccount);
-    argStream.ReadString(strPassword);
-    argStream.ReadEnumString(ePasswordType, CAccountPassword::PLAINTEXT);
-
-    if (!argStream.HasErrors())
-    {
-        if (CStaticFunctionDefinitions::SetAccountPassword(pAccount, strPassword, ePasswordType))
-        {
-            lua_pushboolean(luaVM, true);
-            return 1;
-        }
-    }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
-
-    lua_pushboolean(luaVM, false);
-    return 1;
-}
-
-int CLuaAccountDefs::SetAccountData(lua_State* luaVM)
-{
-    //  bool setAccountData ( account theAccount, string key, string value )
-    CAccount*    pAccount;
-    SString      strKey;
-    CLuaArgument Variable;
-
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadUserData(pAccount);
-    argStream.ReadString(strKey);
-    argStream.ReadLuaArgument(Variable);
-
-    if (!argStream.HasErrors())
-    {
-        if (CStaticFunctionDefinitions::SetAccountData(pAccount, strKey, &Variable))
-        {
-            lua_pushboolean(luaVM, true);
-            return 1;
-        }
-    }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
-
-    lua_pushboolean(luaVM, false);
-    return 1;
-}
-
-int CLuaAccountDefs::CopyAccountData(lua_State* luaVM)
-{
-    //  bool copyAccountData ( account theAccount, account fromAccount )
-    CAccount* pAccount;
-    CAccount* pFromAccount;
-
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadUserData(pAccount);
-    argStream.ReadUserData(pFromAccount);
-
-    if (!argStream.HasErrors())
-    {
-        if (CStaticFunctionDefinitions::CopyAccountData(pAccount, pFromAccount))
-        {
-            lua_pushboolean(luaVM, true);
-            return 1;
-        }
-    }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
-
-    lua_pushboolean(luaVM, false);
-    return 1;
-}
-
-int CLuaAccountDefs::LogIn(lua_State* luaVM)
+bool CLuaAccountDefs::LogIn(CPlayer* player, CAccount* account, std::string password)
 {
     //  bool logIn ( player thePlayer, account theAccount, string thePassword )
-    CPlayer*  pPlayer;
-    CAccount* pAccount;
-    SString   strPassword;
-
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadUserData(pPlayer);
-    argStream.ReadUserData(pAccount);
-    argStream.ReadString(strPassword);
-
-    if (!argStream.HasErrors())
-    {
-        // Log him in
-        if (CStaticFunctionDefinitions::LogIn(pPlayer, pAccount, strPassword))
-        {
-            // Success
-            lua_pushboolean(luaVM, true);
-            return 1;
-        }
-    }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
-
-    // Failed
-    lua_pushboolean(luaVM, false);
-    return 1;
+    return m_pAccountManager->LogIn(player, player, account->GetName(), password.c_str());
 }
 
-int CLuaAccountDefs::LogOut(lua_State* luaVM)
+bool CLuaAccountDefs::LogOut(CPlayer* player)
 {
     //  bool logOut ( player thePlayer )
-    CPlayer* pPlayer;
-
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadUserData(pPlayer);
-
-    if (!argStream.HasErrors())
-    {
-        // Log out
-        if (CStaticFunctionDefinitions::LogOut(pPlayer))
-        {
-            // Success
-            lua_pushboolean(luaVM, true);
-            return 1;
-        }
-    }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
-
-    // Failed
-    lua_pushboolean(luaVM, false);
-    return 1;
+    return m_pAccountManager->LogOut(player, player);
 }
