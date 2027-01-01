@@ -660,8 +660,8 @@ public:
     static bool ResetWindVelocity();
     static bool ResetFarClipDistance();
     static bool ResetFogDistance();
-    static bool RemoveWorldModel(unsigned short usModel, float fRadius, const CVector& vecPosition, char cInterior);
-    static bool RestoreWorldModel(unsigned short usModel, float fRadius, const CVector& vecPosition, char cInterior);
+    static bool RemoveWorldModel(unsigned short usModel, float fRadius, const CVector& vecPosition, signed char cInterior);
+    static bool RestoreWorldModel(unsigned short usModel, float fRadius, const CVector& vecPosition, signed char cInterior);
     static bool RestoreAllWorldModels();
     static bool SendSyncIntervals(CPlayer* pPlayer = NULL);
     static bool SetMoonSize(int iMoonSize);
