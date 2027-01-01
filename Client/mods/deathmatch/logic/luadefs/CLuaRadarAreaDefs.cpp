@@ -1,7 +1,6 @@
 /*****************************************************************************
  *
  *  PROJECT:     Multi Theft Auto
- *               (Shared logic for modifications)
  *  LICENSE:     See LICENSE in the top level directory
  *  FILE:        mods/shared_logic/luadefs/CLuaRadarAreaDefs.cpp
  *  PURPOSE:     Lua radar area definitions class
@@ -16,9 +15,10 @@
 void CLuaRadarAreaDefs::LoadFunctions()
 {
     constexpr static const std::pair<const char*, lua_CFunction> functions[]{
-        {"createRadarArea", CreateRadarArea},         {"getRadarAreaColor", GetRadarAreaColor}, {"getRadarAreaSize", GetRadarAreaSize},
-        {"isRadarAreaFlashing", IsRadarAreaFlashing}, {"setRadarAreaColor", SetRadarAreaColor}, {"setRadarAreaFlashing", SetRadarAreaFlashing},
-        {"setRadarAreaSize", SetRadarAreaSize},       {"isInsideRadarArea", IsInsideRadarArea},
+        {"createRadarArea", ArgumentParserWarn<false, CreateRadarArea>},     {"getRadarAreaColor", ArgumentParserWarn<false, GetRadarAreaColor>},
+        {"getRadarAreaSize", ArgumentParserWarn<false, GetRadarAreaSize>},   {"isRadarAreaFlashing", ArgumentParserWarn<false, IsRadarAreaFlashing>},
+        {"setRadarAreaColor", ArgumentParserWarn<false, SetRadarAreaColor>}, {"setRadarAreaFlashing", ArgumentParserWarn<false, SetRadarAreaFlashing>},
+        {"setRadarAreaSize", ArgumentParserWarn<false, SetRadarAreaSize>},   {"isInsideRadarArea", ArgumentParserWarn<false, IsInsideRadarArea>},
     };
 
     // Add functions
@@ -42,250 +42,87 @@ void CLuaRadarAreaDefs::AddClass(lua_State* luaVM)
     lua_classfunction(luaVM, "setColor", "setRadarAreaColor");
 
     lua_classvariable(luaVM, "flashing", "setRadarAreaFlashing", "isRadarAreaFlashing");
-    lua_classvariable(luaVM, "size", SetRadarAreaSize, ArgumentParserWarn<false, OOP_GetRadarAreaSize>);
+    lua_classvariable(luaVM, "size", ArgumentParserWarn<false, SetRadarAreaSize>, ArgumentParserWarn<false, OOP_GetRadarAreaSize>);
 
     lua_registerclass(luaVM, "RadarArea", "Element");
 }
 
-int CLuaRadarAreaDefs::CreateRadarArea(lua_State* luaVM)
+CClientRadarArea* CLuaRadarAreaDefs::CreateRadarArea(lua_State* luaVM, CVector2D position, CVector2D size, std::optional<float> red, std::optional<float> green,
+                                                     std::optional<float> blue, std::optional<float> alpha)
 {
-    //  radararea createRadarArea ( float startPosX, float startPosY, float sizeX, float sizeY, [ int r = 255, int g = 0, int b = 0, int a = 255, element
-    //  visibleTo = getRootElement() ] )
-    CVector2D vecPosition;
-    CVector2D vecSize;
-    float     dRed;
-    float     dGreen;
-    float     dBlue;
-    float     dAlpha;
+    CResource& resource = lua_getownerresource(luaVM);
 
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadVector2D(vecPosition);
-    argStream.ReadVector2D(vecSize);
-    argStream.ReadNumber(dRed, 255);
-    argStream.ReadNumber(dGreen, 0);
-    argStream.ReadNumber(dBlue, 0);
-    argStream.ReadNumber(dAlpha, 255);
+    SColorARGB color(alpha.value_or(255), red.value_or(255), green.value_or(0), blue.value_or(0));
 
-    if (!argStream.HasErrors())
-    {
-        CLuaMain*  pLuaMain = m_pLuaManager->GetVirtualMachine(luaVM);
-        CResource* pResource = pLuaMain ? pLuaMain->GetResource() : NULL;
-        if (pResource)
-        {
-            SColorARGB color(dAlpha, dRed, dGreen, dBlue);
+    CClientRadarArea* radarArea = new CClientRadarArea(m_pManager, INVALID_ELEMENT_ID);
+    radarArea->SetParent(resource.GetResourceDynamicEntity());
+    radarArea->SetPosition(position);
+    radarArea->SetSize(size);
+    radarArea->SetColor(color);
 
-            // Create it
-            CClientRadarArea* pRadarArea = CStaticFunctionDefinitions::CreateRadarArea(*pResource, vecPosition, vecSize, color);
-            if (pRadarArea)
-            {
-                CElementGroup* pGroup = pResource->GetElementGroup();
-                if (pGroup)
-                {
-                    pGroup->Add((CClientEntity*)pRadarArea);
-                }
-                lua_pushelement(luaVM, pRadarArea);
-                return 1;
-            }
-        }
-    }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
+    if (CElementGroup* elementGroup = resource.GetElementGroup())
+        elementGroup->Add(radarArea);
 
-    lua_pushboolean(luaVM, false);
-    return 1;
+    return radarArea;
 }
 
-int CLuaRadarAreaDefs::GetRadarAreaColor(lua_State* luaVM)
+CLuaMultiReturn<float, float, float, float> CLuaRadarAreaDefs::GetRadarAreaColor(CClientRadarArea* radarArea) noexcept
 {
-    //  int, int, int, int getRadarAreaColor ( radararea theRadararea )
-    CClientRadarArea* pRadarArea;
-
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadUserData(pRadarArea);
-
-    if (!argStream.HasErrors())
-    {
-        SColor color;
-        if (CStaticFunctionDefinitions::GetRadarAreaColor(pRadarArea, color))
-        {
-            lua_pushnumber(luaVM, static_cast<lua_Number>(color.R));
-            lua_pushnumber(luaVM, static_cast<lua_Number>(color.G));
-            lua_pushnumber(luaVM, static_cast<lua_Number>(color.B));
-            lua_pushnumber(luaVM, static_cast<lua_Number>(color.A));
-            return 4;
-        }
-    }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
-
-    lua_pushboolean(luaVM, false);
-    return 1;
+    SColor color = radarArea->GetColor();
+    return CLuaMultiReturn<float, float, float, float>{color.R, color.G, color.B, color.A};
 }
 
-int CLuaRadarAreaDefs::GetRadarAreaSize(lua_State* luaVM)
+CLuaMultiReturn<float, float> CLuaRadarAreaDefs::GetRadarAreaSize(CClientRadarArea* radarArea) noexcept
 {
-    //  float, float getRadarAreaSize ( radararea theRadararea )
-    CClientRadarArea* pRadarArea;
-
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadUserData(pRadarArea);
-
-    if (!argStream.HasErrors())
-    {
-        CVector2D vecSize;
-        if (CStaticFunctionDefinitions::GetRadarAreaSize(pRadarArea, vecSize))
-        {
-            lua_pushnumber(luaVM, static_cast<lua_Number>(vecSize.fX));
-            lua_pushnumber(luaVM, static_cast<lua_Number>(vecSize.fY));
-            return 2;
-        }
-    }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
-
-    lua_pushboolean(luaVM, false);
-    return 1;
+    CVector2D size = radarArea->GetSize();
+    return CLuaMultiReturn<float, float>{size.fX, size.fY};
 }
 
-std::variant<CLuaMultiReturn<float, float>, CVector2D, bool> CLuaRadarAreaDefs::OOP_GetRadarAreaSize(lua_State* luaVM, CClientRadarArea* radarArea)
+std::variant<CLuaMultiReturn<float, float>, CVector2D> CLuaRadarAreaDefs::OOP_GetRadarAreaSize(lua_State* luaVM, CClientRadarArea* radarArea)
 {
-    CVector2D vecSize;
-    if (!CStaticFunctionDefinitions::GetRadarAreaSize(radarArea, vecSize))
-        return false;
+    CVector2D size = radarArea->GetSize();
 
     // Keep returning two floats when the caller assigns two results
     if (lua_ncallresult(luaVM) == 2)
-        return CLuaMultiReturn<float, float>(vecSize.fX, vecSize.fY);
+        return CLuaMultiReturn<float, float>(size.fX, size.fY);
 
-    return vecSize;
+    return size;
 }
 
-int CLuaRadarAreaDefs::IsRadarAreaFlashing(lua_State* luaVM)
+bool CLuaRadarAreaDefs::IsRadarAreaFlashing(CClientRadarArea* radarArea) noexcept
 {
-    //  bool isRadarAreaFlashing ( radararea theRadararea )
-    CClientRadarArea* pRadarArea;
-
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadUserData(pRadarArea);
-
-    if (!argStream.HasErrors())
-    {
-        bool bFlashing = false;
-        CStaticFunctionDefinitions::IsRadarAreaFlashing(pRadarArea, bFlashing);
-        lua_pushboolean(luaVM, bFlashing);
-        return 1;
-    }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
-
-    lua_pushboolean(luaVM, false);
-    return 1;
+    return radarArea->IsFlashing();
 }
 
-int CLuaRadarAreaDefs::SetRadarAreaColor(lua_State* luaVM)
+bool CLuaRadarAreaDefs::SetRadarAreaColor(CClientRadarArea* radarArea, float red, float green, float blue, std::optional<float> alpha)
 {
-    //  bool setRadarAreaColor ( radararea theRadarArea, int r, int g, int b, int a )
-    CClientRadarArea* pRadarArea;
-    float             dRed;
-    float             dGreen;
-    float             dBlue;
-    float             dAlpha;
-
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadUserData(pRadarArea);
-    argStream.ReadNumber(dRed);
-    argStream.ReadNumber(dGreen);
-    argStream.ReadNumber(dBlue);
-    argStream.ReadNumber(dAlpha, 255);
-
-    if (!argStream.HasErrors())
-    {
-        SColorRGBA color(dRed, dGreen, dBlue, dAlpha);
-        if (CStaticFunctionDefinitions::SetRadarAreaColor(pRadarArea, color))
-        {
-            lua_pushboolean(luaVM, true);
-            return 1;
-        }
-    }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
-
-    lua_pushboolean(luaVM, false);
-    return 1;
+    radarArea->SetColor(SColorRGBA(red, green, blue, alpha.value_or(255)));
+    return true;
 }
 
-int CLuaRadarAreaDefs::SetRadarAreaSize(lua_State* luaVM)
+bool CLuaRadarAreaDefs::SetRadarAreaSize(CClientRadarArea* radarArea, CVector2D size)
 {
-    //  bool setRadarAreaSize ( radararea theRadararea, float x, float y )
-    CClientRadarArea* pRadarArea;
-    CVector2D         vecSize;
-
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadUserData(pRadarArea);
-    argStream.ReadVector2D(vecSize);
-
-    if (!argStream.HasErrors())
-    {
-        if (CStaticFunctionDefinitions::SetRadarAreaSize(pRadarArea, vecSize))
-        {
-            lua_pushboolean(luaVM, true);
-            return 1;
-        }
-    }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
-
-    lua_pushboolean(luaVM, false);
-    return 1;
+    radarArea->SetSize(size);
+    return true;
 }
 
-int CLuaRadarAreaDefs::SetRadarAreaFlashing(lua_State* luaVM)
+bool CLuaRadarAreaDefs::SetRadarAreaFlashing(CClientRadarArea* radarArea, bool flashing)
 {
-    //  bool setRadarAreaFlashing ( radararea theRadarArea, bool flash )
-    CClientRadarArea* pRadarArea;
-    bool              bFlash;
-
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadUserData(pRadarArea);
-    argStream.ReadBool(bFlash);
-
-    if (!argStream.HasErrors())
-    {
-        if (CStaticFunctionDefinitions::SetRadarAreaFlashing(pRadarArea, bFlash))
-        {
-            lua_pushboolean(luaVM, true);
-            return 1;
-        }
-    }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
-
-    lua_pushboolean(luaVM, false);
-    return 1;
+    radarArea->SetFlashing(flashing);
+    return true;
 }
 
-int CLuaRadarAreaDefs::IsInsideRadarArea(lua_State* luaVM)
+bool CLuaRadarAreaDefs::IsInsideRadarArea(CClientRadarArea* radarArea, CVector2D position)
 {
-    //  bool isInsideRadarArea ( radararea theArea, float posX, float posY )
-    CClientRadarArea* pRadarArea;
-    CVector2D         vecPosition;
+    CVector2D areaPosition = radarArea->GetPosition();
+    CVector2D areaSize = radarArea->GetSize();
 
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadUserData(pRadarArea);
-    argStream.ReadVector2D(vecPosition);
+    // Calculate boundaries and make sure they're in ascending order,
+    // so it is always safe to start checking from the bottom-left corner
+    std::pair<float, float> horizontalBounds = std::minmax(areaPosition.fX, areaPosition.fX + areaSize.fX);
+    std::pair<float, float> verticalBounds = std::minmax(areaPosition.fY, areaPosition.fY + areaSize.fY);
 
-    if (!argStream.HasErrors())
-    {
-        bool bInside = false;
-        if (CStaticFunctionDefinitions::IsInsideRadarArea(pRadarArea, vecPosition, bInside))
-        {
-            lua_pushboolean(luaVM, bInside);
-            return 1;
-        }
-    }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
-
-    lua_pushboolean(luaVM, false);
-    return 1;
+    // Do the calc from the bottom-left corner
+    return position.fX >= horizontalBounds.first && position.fX <= horizontalBounds.second && position.fY >= verticalBounds.first &&
+           position.fY <= verticalBounds.second;
 }
