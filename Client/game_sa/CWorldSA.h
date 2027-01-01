@@ -12,6 +12,9 @@
 #pragma once
 
 #include <game/CWorld.h>
+#include <cstdint>
+#include <set>
+#include <vector>
 
 #define FUNC_Add                                     0x563220
 #define FUNC_Remove                                  0x563280
@@ -26,6 +29,21 @@
 #define CALL_CCullZones_FindTunnelAttributesForCoors 0x55570D
 #define FUNC_CWorld_FindPositionForTrackPosition     0x6F59E0
 #define FUNC_CWorld_TestSphereAgainstWorld           0x569E20
+
+#define FUNC_COcclusion_Init                0x71DCA0
+#define FUNC_COcclusion_AddOne              0x71DCD0
+#define VAR_COcclusion_NumOccluders         0xC73F98
+#define ARRAY_COcclusion_Occluders          0xC73FA0
+#define VAR_COcclusion_NumInteriorOccluders 0xC73CC4
+#define ARRAY_COcclusion_InteriorOccluders  0xC73CC8
+#define VAR_COcclusion_FarList              0x8D5D68
+#define VAR_COcclusion_NearList             0x8D5D6C
+#define VAR_COcclusion_FarListWalk          0x8D5D70
+#define VAR_COcclusion_FarListWalkPrevious  0x8D5D74
+#define OCCLUDER_SLOT_NONE                  0xFFFFFFFF
+#define COCCLUSION_MAX_OCCLUDERS            1000
+#define COCCLUSION_MAX_INTERIOR_OCCLUDERS   40
+#define COCCLUSION_ENTRY_SIZE               18
 
 #define VAR_IgnoredEntity           0xB7CD68
 #define VAR_currArea                0xB72914
@@ -70,6 +88,15 @@ public:
     float GetAircraftMaxVelocity();
     void  SetOcclusionsEnabled(bool bEnabled);
     bool  GetOcclusionsEnabled();
+    bool  AddOccluder(const CVector& vecPosition, const CVector& vecSize, const CVector& vecRotation, bool bInterior, void* pChangeSource, uint& uiOutId);
+    bool  SetOccluder(uint uiId, const CVector& vecPosition, const CVector& vecSize, const CVector& vecRotation, void* pChangeSource);
+    bool  RemoveOccluder(uint uiId, void* pChangeSource);
+    bool  RestoreOccluder(uint uiId, void* pChangeSource);
+    uint  RemoveOccludersInRadius(const CVector& vecPosition, float fRadius, bool bInterior, void* pChangeSource);
+    uint  RestoreOccludersInRadius(const CVector& vecPosition, float fRadius, bool bInterior, void* pChangeSource);
+    void  GetOccluders(bool bInterior, std::vector<SOccluderInfo>& outList);
+    void  GetOccluderCapacity(bool bInterior, uint& uiOutUsed, uint& uiOutFree);
+    void  UndoOccluderChanges(void* pChangeSource = nullptr);
     void  FindWorldPositionForRailTrackPosition(float fRailTrackPosition, int iTrackId, CVector* pOutVecPosition);
     int   FindClosestRailTrackNode(const CVector& vecPosition, uchar& ucOutTrackId, float& fOutRailDistance);
     bool  CalculateImpactPosition(const CVector& vecInputStart, CVector& vecInputEnd);
@@ -82,6 +109,55 @@ public:
                                     bool checkObjects, bool checkDummies, bool cameraIgnore, STestSphereAgainstWorldResult& result) override;
 
 private:
+    struct SScriptedOccluder
+    {
+        uint    uiId = 0;
+        uint    uiSlot = OCCLUDER_SLOT_NONE;
+        CVector vecPosition;
+        CVector vecSize;
+        CVector vecRotation;
+        bool    bInterior = false;
+        void*   pChangeSource = nullptr;
+    };
+
+    struct SVanillaOccluder
+    {
+        uint            uiId = 0;
+        uint            uiSlot = OCCLUDER_SLOT_NONE;
+        bool            bInterior = false;
+        std::uint8_t    aBytes[COCCLUSION_ENTRY_SIZE]{};
+        std::set<void*> setDisabledBy;
+        bool            bActive = true;
+
+        bool    bEdited = false;
+        CVector vecEditPosition;
+        CVector vecEditSize;
+        CVector vecEditRotation;
+        void*   pEditSource = nullptr;
+    };
+
+    bool           WriteOccluderInPlace(uint uiSlot, bool bInterior, const CVector& vecHeldPosition, const CVector& vecPosition, const CVector& vecSize,
+                                        const CVector& vecRotation);
+    bool           SetVanillaOccluder(uint uiId, const CVector& vecPosition, const CVector& vecSize, const CVector& vecRotation, void* pChangeSource);
+    static CVector GetVanillaOccluderCentre(const SVanillaOccluder& occluder);
+    void           CaptureOccluderBaseline();
+    void           RebuildOccluders();
+    void           RelinkOccluders();
+    uint           CountEnabledVanillaOccluders(bool bInterior) const;
+    uint           CountScriptedOccluders(bool bInterior) const;
+    bool           IsOccluderPoolFull(bool bInterior) const;
+    static uint    GetOccluderPoolMax(bool bInterior);
+
+    static bool WouldReEnable(const SVanillaOccluder& occluder, void* pChangeSource)
+    {
+        return occluder.setDisabledBy.size() == 1 && occluder.setDisabledBy.count(pChangeSource) == 1;
+    }
+
+    bool                           m_bOccluderBaselineTaken = false;
+    uint                           m_uiNextOccluderId = 1;
+    std::vector<SScriptedOccluder> m_ScriptedOccluders;
+    std::vector<SVanillaOccluder>  m_VanillaOccluders;
+
     float         m_fAircraftMaxHeight;
     CSurfaceType* m_pSurfaceInfo;
 };

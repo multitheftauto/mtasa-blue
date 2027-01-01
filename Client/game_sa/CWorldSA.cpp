@@ -753,6 +753,623 @@ bool CWorldSA::GetOcclusionsEnabled()
     return false;
 }
 
+namespace
+{
+    using COcclusion_AddOne_t = void(__cdecl*)(float fCentreX, float fCentreY, float fCentreZ, float fSizeX, float fSizeY, float fSizeZ, float fRotZ,
+                                               float fRotY, float fRotX, int iFlag, char cInterior);
+
+    constexpr float OCCLUDER_MAX_COORD = 8000.0f;
+    constexpr float OCCLUDER_MIN_SIZE = 1.0f;
+
+    constexpr float OCCLUDER_POSITION_TOLERANCE = 0.26f;
+
+    constexpr float OCCLUDER_ANGLE_STEP = 360.0f / 256.0f;
+
+    float WrapOccluderAngle(float fDegrees)
+    {
+        if (fDegrees >= 0.0f && fDegrees < 360.0f)
+            return fDegrees;
+
+        fDegrees = std::fmod(fDegrees, 360.0f);
+        return fDegrees < 0.0f ? std::fmod(fDegrees + 360.0f, 360.0f) : fDegrees;
+    }
+
+    bool IsFiniteVector(const CVector& vec)
+    {
+        return std::isfinite(vec.fX) && std::isfinite(vec.fY) && std::isfinite(vec.fZ);
+    }
+
+    bool IsOccluderGeometryValid(const CVector& vecPosition, const CVector& vecSize, const CVector& vecRotation)
+    {
+        if (!IsFiniteVector(vecPosition) || !IsFiniteVector(vecSize) || !IsFiniteVector(vecRotation))
+            return false;
+
+        if (std::fabs(vecPosition.fX) > OCCLUDER_MAX_COORD || std::fabs(vecPosition.fY) > OCCLUDER_MAX_COORD || std::fabs(vecPosition.fZ) > OCCLUDER_MAX_COORD)
+            return false;
+
+        if (vecSize.fX < 0.0f || vecSize.fY < 0.0f || vecSize.fZ < 0.0f)
+            return false;
+
+        const int iFlatSides = (vecSize.fX < OCCLUDER_MIN_SIZE) + (vecSize.fY < OCCLUDER_MIN_SIZE) + (vecSize.fZ < OCCLUDER_MIN_SIZE);
+        if (iFlatSides > 1)
+            return false;
+
+        if (vecSize.fX > OCCLUDER_MAX_COORD || vecSize.fY > OCCLUDER_MAX_COORD || vecSize.fZ > OCCLUDER_MAX_COORD)
+            return false;
+
+        return true;
+    }
+
+    CVector ObjectToOccluderRotation(const CVector& vecRotation)
+    {
+        if (vecRotation.fX == 0.0f && vecRotation.fY == 0.0f)
+            return vecRotation;
+
+        constexpr double dRadian = std::numbers::pi / 180.0;
+        const double     dSinX = std::sin(vecRotation.fX * dRadian);
+        const double     dCosX = std::cos(vecRotation.fX * dRadian);
+        const double     dSinY = std::sin(vecRotation.fY * dRadian);
+        const double     dCosY = std::cos(vecRotation.fY * dRadian);
+        const double     dSinZ = std::sin(vecRotation.fZ * dRadian);
+        const double     dCosZ = std::cos(vecRotation.fZ * dRadian);
+
+        const double dX = std::asin(std::clamp(dCosZ * dSinX * dCosY - dSinZ * dSinY, -1.0, 1.0));
+        const double dY = std::atan2(dCosZ * dSinY + dSinZ * dSinX * dCosY, dCosX * dCosY);
+        const double dZ = std::atan2(dSinZ * dCosY + dCosZ * dSinX * dSinY, dCosZ * dCosX);
+        return CVector(static_cast<float>(dX / dRadian), static_cast<float>(dY / dRadian), static_cast<float>(dZ / dRadian));
+    }
+
+    CVector WrapOccluderRotation(const CVector& vecRotation)
+    {
+        return CVector(WrapOccluderAngle(vecRotation.fX), WrapOccluderAngle(vecRotation.fY), WrapOccluderAngle(vecRotation.fZ));
+    }
+
+    CVector OccluderToObjectRotation(const CVector& vecRotation)
+    {
+        return WrapOccluderRotation(-ObjectToOccluderRotation(-vecRotation));
+    }
+
+    void AddOccluderEntry(const CVector& vecPosition, const CVector& vecSize, const CVector& vecRotation, bool bInterior)
+    {
+        const CVector vecAngles = WrapOccluderRotation(ObjectToOccluderRotation(vecRotation)) +
+                                  CVector(OCCLUDER_ANGLE_STEP / 2.0f, OCCLUDER_ANGLE_STEP / 2.0f, OCCLUDER_ANGLE_STEP / 2.0f);
+        const auto pfnAddOne = (COcclusion_AddOne_t)FUNC_COcclusion_AddOne;
+        pfnAddOne(vecPosition.fX, vecPosition.fY, vecPosition.fZ, vecSize.fX, vecSize.fY, vecSize.fZ, vecAngles.fZ, vecAngles.fY, vecAngles.fX, 0,
+                  bInterior ? 1 : 0);
+    }
+
+    void DecodeOccluder(const std::uint8_t* pBytes, CVector& vecPosition, CVector& vecSize, CVector& vecRotation)
+    {
+        const auto* pWords = reinterpret_cast<const std::int16_t*>(pBytes);
+
+        vecPosition = CVector(pWords[0] * 0.25f, pWords[1] * 0.25f, pWords[2] * 0.25f);
+        vecSize = CVector(pWords[4] * 0.25f, pWords[3] * 0.25f, pWords[5] * 0.25f);
+        vecRotation =
+            OccluderToObjectRotation(CVector(pBytes[0x0E] * OCCLUDER_ANGLE_STEP, pBytes[0x0D] * OCCLUDER_ANGLE_STEP, pBytes[0x0C] * OCCLUDER_ANGLE_STEP));
+    }
+}  // namespace
+
+void CWorldSA::CaptureOccluderBaseline()
+{
+    if (m_bOccluderBaselineTaken)
+        return;
+
+    const uint uiCount = std::min<uint>(*(uint*)VAR_COcclusion_NumOccluders, COCCLUSION_MAX_OCCLUDERS);
+    const uint uiInteriorCount = std::min<uint>(*(uint*)VAR_COcclusion_NumInteriorOccluders, COCCLUSION_MAX_INTERIOR_OCCLUDERS);
+
+    m_VanillaOccluders.reserve(uiCount + uiInteriorCount);
+    for (uint i = 0; i < uiCount; i++)
+    {
+        SVanillaOccluder occluder;
+        occluder.uiId = m_uiNextOccluderId++;
+        occluder.uiSlot = i;
+        occluder.bInterior = false;
+        MemCpyFast(occluder.aBytes, (void*)(ARRAY_COcclusion_Occluders + i * COCCLUSION_ENTRY_SIZE), COCCLUSION_ENTRY_SIZE);
+        m_VanillaOccluders.push_back(occluder);
+    }
+
+    for (uint i = 0; i < uiInteriorCount; i++)
+    {
+        SVanillaOccluder occluder;
+        occluder.uiId = m_uiNextOccluderId++;
+        occluder.uiSlot = i;
+        occluder.bInterior = true;
+        MemCpyFast(occluder.aBytes, (void*)(ARRAY_COcclusion_InteriorOccluders + i * COCCLUSION_ENTRY_SIZE), COCCLUSION_ENTRY_SIZE);
+        m_VanillaOccluders.push_back(occluder);
+    }
+
+    m_bOccluderBaselineTaken = true;
+}
+
+void CWorldSA::RebuildOccluders()
+{
+    CaptureOccluderBaseline();
+
+    ((void(__cdecl*)())FUNC_COcclusion_Init)();
+
+    uint uiBudget[2] = {COCCLUSION_MAX_OCCLUDERS, COCCLUSION_MAX_INTERIOR_OCCLUDERS};
+    for (const SScriptedOccluder& occluder : m_ScriptedOccluders)
+    {
+        uint& uiRoom = uiBudget[occluder.bInterior ? 1 : 0];
+        if (uiRoom > 0)
+            uiRoom--;
+    }
+
+    for (SVanillaOccluder& occluder : m_VanillaOccluders)
+    {
+        occluder.bActive = false;
+        occluder.uiSlot = OCCLUDER_SLOT_NONE;
+
+        if (!occluder.setDisabledBy.empty())
+            continue;
+
+        uint& uiRoom = uiBudget[occluder.bInterior ? 1 : 0];
+        if (uiRoom == 0)
+            continue;
+
+        const DWORD dwCountAddress = occluder.bInterior ? VAR_COcclusion_NumInteriorOccluders : VAR_COcclusion_NumOccluders;
+        const DWORD dwArrayAddress = occluder.bInterior ? ARRAY_COcclusion_InteriorOccluders : ARRAY_COcclusion_Occluders;
+        const uint  uiIndex = *(uint*)dwCountAddress;
+
+        if (occluder.bEdited)
+            AddOccluderEntry(occluder.vecEditPosition, occluder.vecEditSize, occluder.vecEditRotation, occluder.bInterior);
+        else
+            AddOccluderEntry(CVector(), CVector(1.0f, 1.0f, 1.0f), CVector(), occluder.bInterior);
+
+        if (*(uint*)dwCountAddress != uiIndex + 1)
+            continue;
+
+        uiRoom--;
+        occluder.bActive = true;
+        occluder.uiSlot = uiIndex;
+
+        if (occluder.bEdited)
+            continue;
+
+        MemCpyFast((void*)(dwArrayAddress + uiIndex * COCCLUSION_ENTRY_SIZE), occluder.aBytes, COCCLUSION_ENTRY_SIZE);
+    }
+
+    for (SScriptedOccluder& occluder : m_ScriptedOccluders)
+    {
+        const DWORD dwCountAddress = occluder.bInterior ? VAR_COcclusion_NumInteriorOccluders : VAR_COcclusion_NumOccluders;
+        const uint  uiIndex = *(uint*)dwCountAddress;
+
+        AddOccluderEntry(occluder.vecPosition, occluder.vecSize, occluder.vecRotation, occluder.bInterior);
+
+        occluder.uiSlot = (*(uint*)dwCountAddress == uiIndex + 1) ? uiIndex : OCCLUDER_SLOT_NONE;
+    }
+
+    RelinkOccluders();
+}
+
+void CWorldSA::RelinkOccluders()
+{
+    const uint uiCount = *(uint*)VAR_COcclusion_NumOccluders;
+    for (uint i = 0; i < uiCount; i++)
+    {
+        const DWORD dwLink = ARRAY_COcclusion_Occluders + i * COCCLUSION_ENTRY_SIZE + 0x10;
+        MemPutFast<std::uint16_t>(dwLink, (*(std::uint16_t*)dwLink & 0x8000) | ((i - 1) & 0x7FFF));
+    }
+
+    MemPutFast<std::uint16_t>(VAR_COcclusion_FarList, 0xFFFF);
+    MemPutFast<std::uint16_t>(VAR_COcclusion_NearList, uiCount - 1);
+    MemPutFast<std::uint16_t>(VAR_COcclusion_FarListWalk, 0xFFFF);
+    MemPutFast<std::uint16_t>(VAR_COcclusion_FarListWalkPrevious, 0xFFFF);
+}
+
+uint CWorldSA::CountEnabledVanillaOccluders(bool bInterior) const
+{
+    return std::count_if(m_VanillaOccluders.begin(), m_VanillaOccluders.end(),
+                         [bInterior](const SVanillaOccluder& occluder) { return occluder.bInterior == bInterior && occluder.setDisabledBy.empty(); });
+}
+
+uint CWorldSA::CountScriptedOccluders(bool bInterior) const
+{
+    return std::count_if(m_ScriptedOccluders.begin(), m_ScriptedOccluders.end(),
+                         [bInterior](const SScriptedOccluder& occluder) { return occluder.bInterior == bInterior; });
+}
+
+uint CWorldSA::GetOccluderPoolMax(bool bInterior)
+{
+    return bInterior ? COCCLUSION_MAX_INTERIOR_OCCLUDERS : COCCLUSION_MAX_OCCLUDERS;
+}
+
+bool CWorldSA::IsOccluderPoolFull(bool bInterior) const
+{
+    return CountEnabledVanillaOccluders(bInterior) + CountScriptedOccluders(bInterior) >= GetOccluderPoolMax(bInterior);
+}
+
+void CWorldSA::GetOccluderCapacity(bool bInterior, uint& uiOutUsed, uint& uiOutFree)
+{
+    CaptureOccluderBaseline();
+
+    const uint uiMax = GetOccluderPoolMax(bInterior);
+
+    uiOutUsed = CountScriptedOccluders(bInterior);
+
+    const uint uiTaken = CountEnabledVanillaOccluders(bInterior) + uiOutUsed;
+    uiOutFree = uiMax > uiTaken ? uiMax - uiTaken : 0;
+}
+
+void CWorldSA::GetOccluders(bool bInterior, std::vector<SOccluderInfo>& outList)
+{
+    CaptureOccluderBaseline();
+
+    for (const SVanillaOccluder& occluder : m_VanillaOccluders)
+    {
+        if (occluder.bInterior != bInterior)
+            continue;
+
+        SOccluderInfo info;
+        info.uiId = occluder.uiId;
+        if (occluder.bEdited)
+        {
+            info.vecPosition = occluder.vecEditPosition;
+            info.vecSize = occluder.vecEditSize;
+            info.vecRotation = occluder.vecEditRotation;
+        }
+        else
+        {
+            DecodeOccluder(occluder.aBytes, info.vecPosition, info.vecSize, info.vecRotation);
+        }
+        info.bInterior = bInterior;
+        info.bEnabled = occluder.setDisabledBy.empty();
+        info.bActive = occluder.bActive;
+        info.bScripted = false;
+        outList.push_back(info);
+    }
+
+    for (const SScriptedOccluder& occluder : m_ScriptedOccluders)
+    {
+        if (occluder.bInterior != bInterior)
+            continue;
+
+        SOccluderInfo info;
+        info.uiId = occluder.uiId;
+        info.vecPosition = occluder.vecPosition;
+        info.vecSize = occluder.vecSize;
+        info.vecRotation = occluder.vecRotation;
+        info.bInterior = bInterior;
+        info.bEnabled = true;
+        info.bActive = true;
+        info.bScripted = true;
+        outList.push_back(info);
+    }
+}
+
+bool CWorldSA::AddOccluder(const CVector& vecPosition, const CVector& vecSize, const CVector& vecRotation, bool bInterior, void* pChangeSource, uint& uiOutId)
+{
+    if (!pChangeSource)
+        return false;
+
+    if (!IsOccluderGeometryValid(vecPosition, vecSize, vecRotation))
+        return false;
+
+    uint uiUsed, uiFree;
+    GetOccluderCapacity(bInterior, uiUsed, uiFree);
+    if (uiFree == 0)
+        return false;
+
+    SScriptedOccluder occluder;
+    occluder.uiId = m_uiNextOccluderId++;
+    occluder.vecPosition = vecPosition;
+    occluder.vecSize = vecSize;
+    occluder.vecRotation = WrapOccluderRotation(vecRotation);
+    occluder.bInterior = bInterior;
+    occluder.pChangeSource = pChangeSource;
+    m_ScriptedOccluders.push_back(occluder);
+
+    const DWORD dwCountAddress = bInterior ? VAR_COcclusion_NumInteriorOccluders : VAR_COcclusion_NumOccluders;
+    const uint  uiCountBefore = *(uint*)dwCountAddress;
+    AddOccluderEntry(occluder.vecPosition, occluder.vecSize, occluder.vecRotation, occluder.bInterior);
+    if (!bInterior)
+        RelinkOccluders();
+
+    if (*(uint*)dwCountAddress != uiCountBefore + 1)
+    {
+        m_ScriptedOccluders.pop_back();
+        return false;
+    }
+    m_ScriptedOccluders.back().uiSlot = uiCountBefore;
+
+    uiOutId = occluder.uiId;
+    return true;
+}
+
+bool CWorldSA::WriteOccluderInPlace(uint uiSlot, bool bInterior, const CVector& vecHeldPosition, const CVector& vecPosition, const CVector& vecSize,
+                                    const CVector& vecRotation)
+{
+    const DWORD dwCountAddress = bInterior ? VAR_COcclusion_NumInteriorOccluders : VAR_COcclusion_NumOccluders;
+    const DWORD dwArrayAddress = bInterior ? ARRAY_COcclusion_InteriorOccluders : ARRAY_COcclusion_Occluders;
+
+    const uint uiCount = *(uint*)dwCountAddress;
+    if (uiSlot >= uiCount)
+        return false;
+
+    const DWORD   dwTarget = dwArrayAddress + uiSlot * COCCLUSION_ENTRY_SIZE;
+    const auto*   pWords = reinterpret_cast<const std::int16_t*>(dwTarget);
+    const CVector vecSlotPosition(pWords[0] * 0.25f, pWords[1] * 0.25f, pWords[2] * 0.25f);
+
+    const CVector vecDrift = vecSlotPosition - vecHeldPosition;
+    if (std::fabs(vecDrift.fX) > OCCLUDER_POSITION_TOLERANCE || std::fabs(vecDrift.fY) > OCCLUDER_POSITION_TOLERANCE ||
+        std::fabs(vecDrift.fZ) > OCCLUDER_POSITION_TOLERANCE)
+        return false;
+
+    MemPutFast<uint>(dwCountAddress, uiSlot);
+    AddOccluderEntry(vecPosition, vecSize, vecRotation, bInterior);
+    MemPutFast<uint>(dwCountAddress, uiCount);
+
+    if (!bInterior)
+        RelinkOccluders();
+    return true;
+}
+
+bool CWorldSA::SetOccluder(uint uiId, const CVector& vecPosition, const CVector& vecSize, const CVector& vecRotation, void* pChangeSource)
+{
+    if (!pChangeSource)
+        return false;
+
+    if (!IsOccluderGeometryValid(vecPosition, vecSize, vecRotation))
+        return false;
+
+    const auto iter =
+        std::find_if(m_ScriptedOccluders.begin(), m_ScriptedOccluders.end(), [uiId](const SScriptedOccluder& occluder) { return occluder.uiId == uiId; });
+    if (iter == m_ScriptedOccluders.end())
+        return SetVanillaOccluder(uiId, vecPosition, vecSize, vecRotation, pChangeSource);
+
+    if (iter->pChangeSource != pChangeSource)
+        return false;
+
+    const CVector vecWrapped = WrapOccluderRotation(vecRotation);
+    const bool    bInPlace = WriteOccluderInPlace(iter->uiSlot, iter->bInterior, iter->vecPosition, vecPosition, vecSize, vecWrapped);
+
+    iter->vecPosition = vecPosition;
+    iter->vecSize = vecSize;
+    iter->vecRotation = vecWrapped;
+
+    if (!bInPlace)
+        RebuildOccluders();
+
+    return true;
+}
+
+CVector CWorldSA::GetVanillaOccluderCentre(const SVanillaOccluder& occluder)
+{
+    if (occluder.bEdited)
+        return occluder.vecEditPosition;
+
+    CVector vecCentre, vecSize, vecRotation;
+    DecodeOccluder(occluder.aBytes, vecCentre, vecSize, vecRotation);
+    return vecCentre;
+}
+
+bool CWorldSA::SetVanillaOccluder(uint uiId, const CVector& vecPosition, const CVector& vecSize, const CVector& vecRotation, void* pChangeSource)
+{
+    CaptureOccluderBaseline();
+
+    const auto vanilla =
+        std::find_if(m_VanillaOccluders.begin(), m_VanillaOccluders.end(), [uiId](const SVanillaOccluder& occluder) { return occluder.uiId == uiId; });
+    if (vanilla == m_VanillaOccluders.end())
+        return false;
+
+    if (vanilla->bEdited && vanilla->pEditSource != pChangeSource)
+        return false;
+
+    const CVector vecWrapped = WrapOccluderRotation(vecRotation);
+
+    const bool bWritten =
+        !vanilla->bActive || WriteOccluderInPlace(vanilla->uiSlot, vanilla->bInterior, GetVanillaOccluderCentre(*vanilla), vecPosition, vecSize, vecWrapped);
+
+    vanilla->bEdited = true;
+    vanilla->pEditSource = pChangeSource;
+    vanilla->vecEditPosition = vecPosition;
+    vanilla->vecEditSize = vecSize;
+    vanilla->vecEditRotation = vecWrapped;
+
+    if (!bWritten)
+        RebuildOccluders();
+
+    return true;
+}
+
+bool CWorldSA::RemoveOccluder(uint uiId, void* pChangeSource)
+{
+    if (!pChangeSource)
+        return false;
+
+    const auto iter =
+        std::find_if(m_ScriptedOccluders.begin(), m_ScriptedOccluders.end(), [uiId](const SScriptedOccluder& occluder) { return occluder.uiId == uiId; });
+    if (iter != m_ScriptedOccluders.end())
+    {
+        if (iter->pChangeSource != pChangeSource)
+            return false;
+
+        m_ScriptedOccluders.erase(iter);
+        RebuildOccluders();
+        return true;
+    }
+
+    CaptureOccluderBaseline();
+
+    const auto vanilla =
+        std::find_if(m_VanillaOccluders.begin(), m_VanillaOccluders.end(), [uiId](const SVanillaOccluder& occluder) { return occluder.uiId == uiId; });
+    if (vanilla == m_VanillaOccluders.end())
+        return false;
+
+    if (!vanilla->setDisabledBy.insert(pChangeSource).second)
+        return false;
+
+    if (vanilla->setDisabledBy.size() == 1)
+        RebuildOccluders();
+
+    return true;
+}
+
+bool CWorldSA::RestoreOccluder(uint uiId, void* pChangeSource)
+{
+    if (!pChangeSource)
+        return false;
+
+    CaptureOccluderBaseline();
+
+    const auto vanilla =
+        std::find_if(m_VanillaOccluders.begin(), m_VanillaOccluders.end(), [uiId](const SVanillaOccluder& occluder) { return occluder.uiId == uiId; });
+    if (vanilla == m_VanillaOccluders.end())
+        return false;
+
+    if (WouldReEnable(*vanilla, pChangeSource) && IsOccluderPoolFull(vanilla->bInterior))
+        return false;
+
+    bool bDropped = false;
+    if (vanilla->bEdited && vanilla->pEditSource == pChangeSource)
+    {
+        vanilla->bEdited = false;
+        vanilla->pEditSource = nullptr;
+        bDropped = true;
+    }
+
+    if (vanilla->setDisabledBy.erase(pChangeSource) == 0 && !bDropped)
+        return false;
+
+    if (bDropped || vanilla->setDisabledBy.empty())
+        RebuildOccluders();
+
+    return true;
+}
+
+uint CWorldSA::RemoveOccludersInRadius(const CVector& vecPosition, float fRadius, bool bInterior, void* pChangeSource)
+{
+    if (!pChangeSource)
+        return 0;
+
+    CaptureOccluderBaseline();
+
+    uint uiCount = 0;
+    bool bNeedsRebuild = false;
+    for (SVanillaOccluder& occluder : m_VanillaOccluders)
+    {
+        if (occluder.bInterior != bInterior)
+            continue;
+
+        if ((GetVanillaOccluderCentre(occluder) - vecPosition).Length() > fRadius)
+            continue;
+
+        if (!occluder.setDisabledBy.insert(pChangeSource).second)
+            continue;
+
+        bNeedsRebuild = bNeedsRebuild || occluder.setDisabledBy.size() == 1;
+        uiCount++;
+    }
+
+    if (bNeedsRebuild)
+        RebuildOccluders();
+
+    return uiCount;
+}
+
+uint CWorldSA::RestoreOccludersInRadius(const CVector& vecPosition, float fRadius, bool bInterior, void* pChangeSource)
+{
+    if (!pChangeSource)
+        return 0;
+
+    CaptureOccluderBaseline();
+
+    const uint uiMax = GetOccluderPoolMax(bInterior);
+    uint       uiTaken = CountEnabledVanillaOccluders(bInterior) + CountScriptedOccluders(bInterior);
+
+    uint uiCount = 0;
+    bool bNeedsRebuild = false;
+    for (SVanillaOccluder& occluder : m_VanillaOccluders)
+    {
+        if (occluder.bInterior != bInterior)
+            continue;
+
+        CVector vecLoadedCentre, vecLoadedSize, vecLoadedRotation;
+        DecodeOccluder(occluder.aBytes, vecLoadedCentre, vecLoadedSize, vecLoadedRotation);
+        if ((vecLoadedCentre - vecPosition).Length() > fRadius && (GetVanillaOccluderCentre(occluder) - vecPosition).Length() > fRadius)
+            continue;
+
+        const bool bWouldReEnable = WouldReEnable(occluder, pChangeSource);
+        if (bWouldReEnable && uiTaken >= uiMax)
+            continue;
+
+        bool bDropped = false;
+        if (occluder.bEdited && occluder.pEditSource == pChangeSource)
+        {
+            occluder.bEdited = false;
+            occluder.pEditSource = nullptr;
+            bDropped = true;
+            bNeedsRebuild = true;
+        }
+
+        if (occluder.setDisabledBy.erase(pChangeSource) == 0 && !bDropped)
+            continue;
+
+        uiCount++;
+        if (bWouldReEnable)
+        {
+            uiTaken++;
+            bNeedsRebuild = true;
+        }
+    }
+
+    if (bNeedsRebuild)
+        RebuildOccluders();
+
+    return uiCount;
+}
+
+void CWorldSA::UndoOccluderChanges(void* pChangeSource)
+{
+    bool bChanged = false;
+
+    if (pChangeSource)
+    {
+        const size_t sizeBefore = m_ScriptedOccluders.size();
+        m_ScriptedOccluders.erase(std::remove_if(m_ScriptedOccluders.begin(), m_ScriptedOccluders.end(),
+                                                 [pChangeSource](const SScriptedOccluder& occluder) { return occluder.pChangeSource == pChangeSource; }),
+                                  m_ScriptedOccluders.end());
+        bChanged = m_ScriptedOccluders.size() != sizeBefore;
+
+        for (SVanillaOccluder& occluder : m_VanillaOccluders)
+        {
+            if (occluder.setDisabledBy.erase(pChangeSource) != 0 && occluder.setDisabledBy.empty())
+                bChanged = true;
+
+            if (occluder.bEdited && occluder.pEditSource == pChangeSource)
+            {
+                occluder.bEdited = false;
+                occluder.pEditSource = nullptr;
+                bChanged = true;
+            }
+        }
+    }
+    else
+    {
+        bChanged = !m_ScriptedOccluders.empty();
+        m_ScriptedOccluders.clear();
+
+        for (SVanillaOccluder& occluder : m_VanillaOccluders)
+        {
+            if (!occluder.setDisabledBy.empty())
+            {
+                occluder.setDisabledBy.clear();
+                bChanged = true;
+            }
+
+            if (occluder.bEdited)
+            {
+                occluder.bEdited = false;
+                occluder.pEditSource = nullptr;
+                bChanged = true;
+            }
+        }
+    }
+
+    if (bChanged)
+        RebuildOccluders();
+}
+
 void CWorldSA::FindWorldPositionForRailTrackPosition(float fRailTrackPosition, int iTrackId, CVector* pOutVecPosition)
 {
     DWORD dwFunc = FUNC_CWorld_FindPositionForTrackPosition;  // __cdecl
