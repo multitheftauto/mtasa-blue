@@ -193,18 +193,21 @@ bool CClientIMG::StreamDisable()
     if (!IsStreamed())
         return false;
 
+    const unsigned char ucArchiveID = std::exchange(m_ucArchiveID, INVALID_ARCHIVE_ID);
+
     // Unlink all models
-    for (const auto& v : m_restoreInfo)
+    while (!m_restoreInfo.empty())
     {
-        PrepareModelReplacement(v.uiModelID);
-        g_pGame->GetStreaming()->SetStreamingInfo(v.uiModelID, v.ucStreamID, v.uiOffset, v.usSize);
+        const tLinkedModelRestoreInfo restoreInfo = m_restoreInfo.back();
+        m_restoreInfo.pop_back();
+
+        PrepareModelReplacement(restoreInfo.uiModelID);
+        g_pGame->GetStreaming()->SetStreamingInfo(restoreInfo.uiModelID, restoreInfo.ucStreamID, restoreInfo.uiOffset, restoreInfo.usSize);
     }
-    m_restoreInfo.clear();
     m_restoreInfo.shrink_to_fit();
 
     // Remove archive from streaming
-    g_pGame->GetStreaming()->RemoveArchive(m_ucArchiveID);
-    m_ucArchiveID = INVALID_ARCHIVE_ID;
+    g_pGame->GetStreaming()->RemoveArchive(ucArchiveID);
 
     m_pImgManager->UpdateStreamerBufferSize();
 
@@ -234,9 +237,12 @@ bool CClientIMG::LinkModel(unsigned int uiModelID, size_t uiFileID)
     if (pCurrInfo->archiveId == m_ucArchiveID)
         return true;  // Already linked
 
-    m_restoreInfo.emplace_back(uiModelID, pCurrInfo->offsetInBlocks, pCurrInfo->sizeInBlocks, pCurrInfo->archiveId);
-
     PrepareModelReplacement(uiModelID);
+
+    if (!IsStreamed() || pCurrInfo->archiveId == m_ucArchiveID)
+        return IsStreamed();
+
+    m_restoreInfo.emplace_back(uiModelID, pCurrInfo->offsetInBlocks, pCurrInfo->sizeInBlocks, pCurrInfo->archiveId);
 
     g_pGame->GetStreaming()->SetStreamingInfo(uiModelID, m_ucArchiveID, pFileInfo->uiOffset, pFileInfo->usSize);
 
@@ -251,10 +257,11 @@ bool CClientIMG::UnlinkModel(unsigned int uiModelID)
     if (it == m_restoreInfo.end())
         return false;
 
-    PrepareModelReplacement(uiModelID);
-    g_pGame->GetStreaming()->SetStreamingInfo(uiModelID, it->ucStreamID, it->uiOffset, it->usSize);
-
+    const tLinkedModelRestoreInfo restoreInfo = *it;
     m_restoreInfo.erase(it);
+
+    PrepareModelReplacement(uiModelID);
+    g_pGame->GetStreaming()->SetStreamingInfo(uiModelID, restoreInfo.ucStreamID, restoreInfo.uiOffset, restoreInfo.usSize);
 
     return true;
 }
