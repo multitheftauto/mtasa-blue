@@ -107,9 +107,6 @@ public:
     LUA_DECLARE(GetLocalization);
     LUA_DECLARE(GetKeyboardLayout);
 
-    // Voice functions
-    LUA_DECLARE(IsVoiceEnabled);
-
 private:
     // Static references to objects
     static CLuaManager*               m_pLuaManager;

@@ -230,9 +230,6 @@ void CLuaManager::LoadCFunctions()
         // Localization functions
         {"getLocalization", CLuaFunctionDefs::GetLocalization},
         {"getKeyboardLayout", CLuaFunctionDefs::GetKeyboardLayout},
-
-        // Voice functions
-        {"isVoiceEnabled", CLuaFunctionDefs::IsVoiceEnabled},
     };
 
     // Add all functions
@@ -270,6 +267,7 @@ void CLuaManager::LoadCFunctions()
     CLuaTimerDefs::LoadFunctions();
     CLuaVectorGraphicDefs::LoadFunctions();
     CLuaVehicleDefs::LoadFunctions();
+    CLuaVoiceDefs::LoadFunctions();
     CLuaWaterDefs::LoadFunctions();
     CLuaWeaponDefs::LoadFunctions();
     CLuaWorldDefs::LoadFunctions();

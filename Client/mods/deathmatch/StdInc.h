@@ -144,6 +144,7 @@
 #include <luadefs/CLuaTeamDefs.h>
 #include <luadefs/CLuaTimerDefs.h>
 #include <luadefs/CLuaVehicleDefs.h>
+#include <luadefs/CLuaVoiceDefs.h>
 #include <luadefs/CLuaWaterDefs.h>
 #include <luadefs/CLuaWeaponDefs.h>
 #include <luadefs/CLuaWorldDefs.h>
