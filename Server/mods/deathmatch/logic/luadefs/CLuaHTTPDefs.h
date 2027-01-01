@@ -12,6 +12,8 @@
 #pragma once
 #include "CLuaDefs.h"
 
+class CResourceHTMLItem;
+
 // This class is for functions are only available to HTTPD scripts.
 
 class CLuaHTTPDefs : public CLuaDefs
@@ -19,10 +21,13 @@ class CLuaHTTPDefs : public CLuaDefs
 public:
     static void LoadFunctions(lua_State* luaVM);
 
-    LUA_DECLARE(httpWrite);
-    LUA_DECLARE(httpSetResponseHeader);
-    LUA_DECLARE(httpSetResponseCookie);
-    LUA_DECLARE(httpSetResponseCode);
-    LUA_DECLARE(httpClear);
-    LUA_DECLARE(httpRequestLogin);
+    static bool httpWrite(lua_State* luaVM, std::string data, std::optional<std::uint32_t> length);
+    static bool httpSetResponseHeader(lua_State* luaVM, std::string headerName, std::string headerValue);
+    static bool httpSetResponseCookie(lua_State* luaVM, std::string cookieName, std::string cookieValue);
+    static bool httpSetResponseCode(lua_State* luaVM, std::uint32_t code);
+    static bool httpClear(lua_State* luaVM);
+    static bool httpRequestLogin(lua_State* luaVM);
+
+private:
+    static CResourceHTMLItem* GetCurrentHTMLItem(lua_State* luaVM);
 };
