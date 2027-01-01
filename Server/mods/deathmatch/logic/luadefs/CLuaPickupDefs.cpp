@@ -11,27 +11,231 @@
 
 #include "StdInc.h"
 #include "CLuaPickupDefs.h"
-#include "CStaticFunctionDefinitions.h"
-#include "CScriptArgReader.h"
+#include "CDummy.h"
+#include "lua/CLuaFunctionParser.h"
+#include "packets/CElementRPCPacket.h"
+#include "packets/CEntityAddPacket.h"
+
+std::variant<CPickup*, bool> CLuaPickupDefs::CreatePickup(lua_State* luaVM, CVector position, std::uint8_t type, double value,
+                                                          std::optional<std::uint32_t> respawnInterval, std::optional<double> ammo)
+{
+    CResource& resource = lua_getownerresource(luaVM);
+    CPickup*   pickup = nullptr;
+
+    if (type == CPickup::ARMOR || type == CPickup::HEALTH)
+    {
+        if (value >= 0 && value <= 100)
+        {
+            pickup = m_pPickupManager->Create(resource.GetDynamicElementRoot());
+            if (pickup)
+                pickup->SetAmount(static_cast<float>(value));
+        }
+    }
+    else if (type == CPickup::WEAPON)
+    {
+        const unsigned char weaponId = static_cast<unsigned char>(value);
+        if (CPickupManager::IsValidWeaponID(weaponId))
+        {
+            const double   ammoValue = ammo.value_or(50.0);
+            unsigned short weaponAmmo = static_cast<unsigned short>(ammoValue);
+            if (ammoValue > 9999)
+                weaponAmmo = 9999;
+
+            pickup = m_pPickupManager->Create(resource.GetDynamicElementRoot());
+            if (pickup)
+            {
+                pickup->SetWeaponType(weaponId);
+                pickup->SetAmmo(weaponAmmo);
+            }
+        }
+    }
+    else if (type == CPickup::CUSTOM)
+    {
+        const unsigned short model = static_cast<unsigned short>(value);
+        if (CObjectManager::IsValidModel(model))
+        {
+            pickup = m_pPickupManager->Create(resource.GetDynamicElementRoot());
+            if (pickup)
+                pickup->SetModel(model);
+        }
+    }
+
+    if (!pickup)
+        return false;
+
+    pickup->SetPickupType(type);
+    pickup->SetRespawnIntervals(respawnInterval.value_or(30000));
+    pickup->SetPosition(position);
+
+    if (resource.IsClientSynced())
+    {
+        CEntityAddPacket packet;
+        packet.Add(pickup);
+        m_pPlayerManager->BroadcastOnlyJoined(packet);
+    }
+
+    return pickup;
+}
+
+auto CLuaPickupDefs::GetPickupType(CPickup* pickup) noexcept
+{
+    return static_cast<std::uint8_t>(pickup->GetPickupType());
+}
+
+auto CLuaPickupDefs::GetPickupWeapon(CPickup* pickup) noexcept
+{
+    return static_cast<std::uint8_t>(pickup->GetWeaponType());
+}
+
+auto CLuaPickupDefs::GetPickupAmount(CPickup* pickup) noexcept
+{
+    return pickup->GetAmount();
+}
+
+auto CLuaPickupDefs::GetPickupAmmo(CPickup* pickup) noexcept
+{
+    return static_cast<std::uint16_t>(pickup->GetAmmo());
+}
+
+auto CLuaPickupDefs::GetPickupRespawnInterval(CPickup* pickup) noexcept
+{
+    return static_cast<std::uint32_t>(pickup->GetRespawnIntervals());
+}
+
+auto CLuaPickupDefs::IsPickupSpawned(CPickup* pickup) noexcept
+{
+    return pickup->IsSpawned();
+}
+
+bool CLuaPickupDefs::SetPickupType(CElement* element, std::uint8_t type, double value, std::optional<double> ammo)
+{
+    if (element->CountChildren() && element->IsCallPropagationEnabled())
+    {
+        CElementListSnapshotRef children = element->GetChildrenListSnapshot();
+        for (CElementListSnapshot::const_iterator iter = children->begin(); iter != children->end(); iter++)
+            if (!(*iter)->IsBeingDeleted())
+                SetPickupType(*iter, type, value, ammo);
+    }
+
+    if (!IS_PICKUP(element))
+        return false;
+
+    CPickup* pickup = static_cast<CPickup*>(element);
+
+    if (type == CPickup::ARMOR || type == CPickup::HEALTH)
+    {
+        if (value >= 0 && value <= 100)
+        {
+            pickup->SetPickupType(type);
+            pickup->SetAmount(static_cast<float>(value));
+
+            CBitStream bitStream;
+            bitStream.pBitStream->Write(type);
+            bitStream.pBitStream->Write(static_cast<float>(value));
+            m_pPlayerManager->BroadcastOnlyJoined(CElementRPCPacket(pickup, SET_PICKUP_TYPE, *bitStream.pBitStream));
+
+            return true;
+        }
+    }
+    else if (type == CPickup::WEAPON)
+    {
+        const unsigned char weaponId = static_cast<unsigned char>(value);
+        if (CPickupManager::IsValidWeaponID(weaponId))
+        {
+            const double   ammoValue = ammo.value_or(0.0);
+            unsigned short weaponAmmo = static_cast<unsigned short>(ammoValue);
+            if (ammoValue > 9999)
+                weaponAmmo = 9999;
+
+            pickup->SetPickupType(type);
+            pickup->SetWeaponType(weaponId);
+            pickup->SetAmmo(weaponAmmo);
+
+            CBitStream bitStream;
+            bitStream.pBitStream->Write(type);
+            bitStream.pBitStream->Write(weaponId);
+            bitStream.pBitStream->Write(weaponAmmo);
+            m_pPlayerManager->BroadcastOnlyJoined(CElementRPCPacket(pickup, SET_PICKUP_TYPE, *bitStream.pBitStream));
+
+            return true;
+        }
+    }
+    else if (type == CPickup::CUSTOM)
+    {
+        const unsigned short model = static_cast<unsigned short>(value);
+        if (CObjectManager::IsValidModel(model))
+        {
+            pickup->SetPickupType(type);
+            pickup->SetModel(model);
+
+            CBitStream bitStream;
+            bitStream.pBitStream->Write(type);
+            bitStream.pBitStream->Write(model);
+            m_pPlayerManager->BroadcastOnlyJoined(CElementRPCPacket(pickup, SET_PICKUP_TYPE, *bitStream.pBitStream));
+
+            return true;
+        }
+    }
+
+    return false;
+}
+
+bool CLuaPickupDefs::SetPickupRespawnInterval(CElement* element, std::uint32_t interval)
+{
+    if (element->CountChildren() && element->IsCallPropagationEnabled())
+    {
+        CElementListSnapshotRef children = element->GetChildrenListSnapshot();
+        for (CElementListSnapshot::const_iterator iter = children->begin(); iter != children->end(); iter++)
+            if (!(*iter)->IsBeingDeleted())
+                SetPickupRespawnInterval(*iter, interval);
+    }
+
+    if (element->GetType() != CElement::PICKUP)
+        return false;
+
+    static_cast<CPickup*>(element)->SetRespawnIntervals(interval);
+    return true;
+}
+
+bool CLuaPickupDefs::UsePickup(CElement* element, CPlayer* player)
+{
+    if (element->CountChildren() && element->IsCallPropagationEnabled())
+    {
+        CElementListSnapshotRef children = element->GetChildrenListSnapshot();
+        for (CElementListSnapshot::const_iterator iter = children->begin(); iter != children->end(); iter++)
+            if (!(*iter)->IsBeingDeleted())
+                UsePickup(*iter, player);
+    }
+
+    if (element->GetType() != CElement::PICKUP)
+        return false;
+
+    CPickup* pickup = static_cast<CPickup*>(element);
+    if (!pickup->CanUse(*player, false))
+        return false;
+
+    pickup->Use(*player);
+    return true;
+}
 
 void CLuaPickupDefs::LoadFunctions()
 {
     constexpr static const std::pair<const char*, lua_CFunction> functions[]{
         // Create/destroy
-        {"createPickup", createPickup},
+        {"createPickup", ArgumentParserWarn<false, CreatePickup>},
 
         // Get
-        {"getPickupType", getPickupType},
-        {"getPickupWeapon", getPickupWeapon},
-        {"getPickupAmount", getPickupAmount},
-        {"getPickupAmmo", getPickupAmmo},
-        {"getPickupRespawnInterval", getPickupRespawnInterval},
-        {"isPickupSpawned", isPickupSpawned},
+        {"getPickupType", ArgumentParserWarn<false, GetPickupType>},
+        {"getPickupWeapon", ArgumentParserWarn<false, GetPickupWeapon>},
+        {"getPickupAmount", ArgumentParserWarn<false, GetPickupAmount>},
+        {"getPickupAmmo", ArgumentParserWarn<false, GetPickupAmmo>},
+        {"getPickupRespawnInterval", ArgumentParserWarn<false, GetPickupRespawnInterval>},
+        {"isPickupSpawned", ArgumentParserWarn<false, IsPickupSpawned>},
 
         // Set
-        {"setPickupType", setPickupType},
-        {"setPickupRespawnInterval", setPickupRespawnInterval},
-        {"usePickup", usePickup},
+        {"setPickupType", ArgumentParserWarn<false, SetPickupType>},
+        {"setPickupRespawnInterval", ArgumentParserWarn<false, SetPickupRespawnInterval>},
+        {"usePickup", ArgumentParserWarn<false, UsePickup>},
     };
 
     // Add functions
@@ -54,283 +258,12 @@ void CLuaPickupDefs::AddClass(lua_State* luaVM)
     lua_classfunction(luaVM, "setType", "setPickupType");
     lua_classfunction(luaVM, "setRespawnInterval", "setPickupRespawnInterval");
 
-    lua_classvariable(luaVM, "ammo", NULL, "getPickupAmmo");
-    lua_classvariable(luaVM, "amount", NULL, "getPickupAmount");
-    lua_classvariable(luaVM, "spawned", NULL, "isPickupSpawned");
-    lua_classvariable(luaVM, "weapon", NULL, "getPickupWeapon");
+    lua_classvariable(luaVM, "ammo", nullptr, "getPickupAmmo");
+    lua_classvariable(luaVM, "amount", nullptr, "getPickupAmount");
+    lua_classvariable(luaVM, "spawned", nullptr, "isPickupSpawned");
+    lua_classvariable(luaVM, "weapon", nullptr, "getPickupWeapon");
     lua_classvariable(luaVM, "type", "setPickupType", "getPickupType");
     lua_classvariable(luaVM, "respawnInterval", "setPickupRespawnInterval", "getPickupRespawnInterval");
 
     lua_registerclass(luaVM, "Pickup", "Element");
-}
-
-int CLuaPickupDefs::createPickup(lua_State* luaVM)
-{
-    //  pickup createPickup ( float x, float y, float z, int theType, int amount/weapon/model, [ int respawnTime = 30000, int ammo = 50 ] )
-    CVector       vecPosition;
-    unsigned char ucType;
-    double        dValue;
-    unsigned long ulRespawnInterval;
-    double        dAmmo;
-
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadVector3D(vecPosition);
-    argStream.ReadNumber(ucType);
-    argStream.ReadNumber(dValue);
-    argStream.ReadNumber(ulRespawnInterval, 30000);
-    argStream.ReadNumber(dAmmo, 50.0);
-
-    if (!argStream.HasErrors())
-    {
-        CLuaMain* pLuaMain = m_pLuaManager->GetVirtualMachine(luaVM);
-        if (pLuaMain)
-        {
-            CResource* pResource = pLuaMain->GetResource();
-            if (pResource)
-            {
-                CPickup* pPickup = CStaticFunctionDefinitions::CreatePickup(pResource, vecPosition, ucType, dValue, ulRespawnInterval, dAmmo);
-                if (pPickup)
-                {
-                    CElementGroup* pGroup = pResource->GetElementGroup();
-                    if (pGroup)
-                    {
-                        pGroup->Add(pPickup);
-                    }
-                    // Return the handle
-                    lua_pushelement(luaVM, pPickup);
-                    return 1;
-                }
-            }
-        }
-    }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
-
-    lua_pushboolean(luaVM, false);
-    return 1;
-}
-
-int CLuaPickupDefs::getPickupType(lua_State* luaVM)
-{
-    //  int getPickupType ( pickup thePickup )
-    CPickup* pPickup;
-
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadUserData(pPickup);
-
-    if (!argStream.HasErrors())
-    {
-        unsigned char ucType;
-        if (CStaticFunctionDefinitions::GetPickupType(pPickup, ucType))
-        {
-            lua_pushnumber(luaVM, static_cast<lua_Number>(ucType));
-            return 1;
-        }
-    }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
-
-    lua_pushboolean(luaVM, false);
-    return 1;
-}
-
-int CLuaPickupDefs::getPickupWeapon(lua_State* luaVM)
-{
-    //  int getPickupWeapon ( pickup thePickup )
-    CPickup* pPickup;
-
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadUserData(pPickup);
-
-    if (!argStream.HasErrors())
-    {
-        unsigned char ucWeapon;
-        if (CStaticFunctionDefinitions::GetPickupWeapon(pPickup, ucWeapon))
-        {
-            lua_pushnumber(luaVM, static_cast<lua_Number>(ucWeapon));
-            return 1;
-        }
-    }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
-
-    lua_pushboolean(luaVM, false);
-    return 1;
-}
-
-int CLuaPickupDefs::getPickupAmount(lua_State* luaVM)
-{
-    //  int getPickupAmount ( pickup thePickup )
-    CPickup* pPickup;
-
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadUserData(pPickup);
-
-    if (!argStream.HasErrors())
-    {
-        float fAmount;
-        if (CStaticFunctionDefinitions::GetPickupAmount(pPickup, fAmount))
-        {
-            lua_pushnumber(luaVM, fAmount);
-            return 1;
-        }
-    }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
-
-    lua_pushboolean(luaVM, false);
-    return 1;
-}
-
-int CLuaPickupDefs::getPickupAmmo(lua_State* luaVM)
-{
-    //  int getPickupAmmo ( pickup thePickup )
-    CPickup* pPickup;
-
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadUserData(pPickup);
-
-    if (!argStream.HasErrors())
-    {
-        unsigned short usAmmo;
-        if (CStaticFunctionDefinitions::GetPickupAmmo(pPickup, usAmmo))
-        {
-            lua_pushnumber(luaVM, static_cast<lua_Number>(usAmmo));
-            return 1;
-        }
-    }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
-
-    lua_pushboolean(luaVM, false);
-    return 1;
-}
-
-int CLuaPickupDefs::getPickupRespawnInterval(lua_State* luaVM)
-{
-    //  int getPickupRespawnInterval ( pickup thePickup )
-    CPickup* pPickup;
-
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadUserData(pPickup);
-
-    if (!argStream.HasErrors())
-    {
-        unsigned long ulInterval;
-        if (CStaticFunctionDefinitions::GetPickupRespawnInterval(pPickup, ulInterval))
-        {
-            lua_pushnumber(luaVM, static_cast<lua_Number>(ulInterval));
-            return 1;
-        }
-    }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
-
-    lua_pushboolean(luaVM, false);
-    return 1;
-}
-
-int CLuaPickupDefs::isPickupSpawned(lua_State* luaVM)
-{
-    //  bool isPickupSpawned ( pickup thePickup )
-    CPickup* pPickup;
-
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadUserData(pPickup);
-
-    if (!argStream.HasErrors())
-    {
-        bool bSpawned;
-        if (CStaticFunctionDefinitions::IsPickupSpawned(pPickup, bSpawned))
-        {
-            lua_pushboolean(luaVM, bSpawned);
-            return 1;
-        }
-    }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
-
-    lua_pushboolean(luaVM, false);
-    return 1;
-}
-
-int CLuaPickupDefs::setPickupType(lua_State* luaVM)
-{
-    //  bool setPickupType ( pickup thePickup, int theType, int amount/weapon/model, [ int ammo ] )
-    CElement*     pElement;
-    unsigned char ucType;
-    double        dValue;
-    double        dAmmo;
-
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadUserData(pElement);
-    argStream.ReadNumber(ucType);
-    argStream.ReadNumber(dValue);
-    argStream.ReadNumber(dAmmo, 0.0);
-
-    if (!argStream.HasErrors())
-    {
-        // Do it
-        if (CStaticFunctionDefinitions::SetPickupType(pElement, ucType, dValue, dAmmo))
-        {
-            lua_pushboolean(luaVM, true);
-            return 1;
-        }
-    }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
-
-    lua_pushboolean(luaVM, false);
-    return 1;
-}
-
-int CLuaPickupDefs::setPickupRespawnInterval(lua_State* luaVM)
-{
-    //  bool setPickupRespawnInterval ( pickup thePickup, int ms )
-    CElement*     pElement;
-    unsigned long ulInterval;
-
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadUserData(pElement);
-    argStream.ReadNumber(ulInterval);
-
-    if (!argStream.HasErrors())
-    {
-        if (CStaticFunctionDefinitions::SetPickupRespawnInterval(pElement, ulInterval))
-        {
-            lua_pushboolean(luaVM, true);
-            return 1;
-        }
-    }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
-
-    lua_pushboolean(luaVM, false);
-    return 1;
-}
-
-int CLuaPickupDefs::usePickup(lua_State* luaVM)
-{
-    //  bool usePickup ( pickup thePickup, player thePlayer )
-    CElement* pElement;
-    CPlayer*  pPlayer;
-
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadUserData(pElement);
-    argStream.ReadUserData(pPlayer);
-
-    if (!argStream.HasErrors())
-    {
-        // Do it
-        if (CStaticFunctionDefinitions::UsePickup(pElement, pPlayer))
-        {
-            lua_pushboolean(luaVM, true);
-            return 1;
-        }
-    }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
-
-    lua_pushboolean(luaVM, false);
-    return 1;
 }

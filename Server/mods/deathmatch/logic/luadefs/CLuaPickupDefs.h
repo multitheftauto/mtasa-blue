@@ -19,18 +19,19 @@ public:
     static void AddClass(lua_State* luaVM);
 
     // Create/destroy
-    LUA_DECLARE(createPickup);
+    static std::variant<CPickup*, bool> CreatePickup(lua_State* luaVM, CVector position, std::uint8_t type, double value,
+                                                     std::optional<std::uint32_t> respawnInterval, std::optional<double> ammo);
 
     // Get
-    LUA_DECLARE(getPickupType);
-    LUA_DECLARE(getPickupWeapon);
-    LUA_DECLARE(getPickupAmount);
-    LUA_DECLARE(getPickupAmmo);
-    LUA_DECLARE(getPickupRespawnInterval);
-    LUA_DECLARE(isPickupSpawned);
+    static auto GetPickupType(CPickup* pickup) noexcept;
+    static auto GetPickupWeapon(CPickup* pickup) noexcept;
+    static auto GetPickupAmount(CPickup* pickup) noexcept;
+    static auto GetPickupAmmo(CPickup* pickup) noexcept;
+    static auto GetPickupRespawnInterval(CPickup* pickup) noexcept;
+    static auto IsPickupSpawned(CPickup* pickup) noexcept;
 
     // Set
-    LUA_DECLARE(setPickupType);
-    LUA_DECLARE(setPickupRespawnInterval);
-    LUA_DECLARE(usePickup);
+    static bool SetPickupType(CElement* element, std::uint8_t type, double value, std::optional<double> ammo);
+    static bool SetPickupRespawnInterval(CElement* element, std::uint32_t interval);
+    static bool UsePickup(CElement* element, CPlayer* player);
 };
