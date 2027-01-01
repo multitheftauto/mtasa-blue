@@ -120,10 +120,10 @@ void CClientBuildingManager::RestoreDestroyed()
 void CClientBuildingManager::RestoreDestroyedSafe()
 {
     // Resize the building pool if we need
-    const int currentUsed = g_pGame->GetPools()->GetNumberOfUsedSpaces(ePools::BUILDING_POOL) + m_List.size();
-    const int currentCapacity = g_pGame->GetPools()->GetPoolCapacity(ePools::BUILDING_POOL);
+    const std::size_t currentUsed = g_pGame->GetPools()->GetNumberOfUsedSpaces(ePools::BUILDING_POOL) + m_List.size();
+    const std::size_t currentCapacity = g_pGame->GetPools()->GetPoolCapacity(ePools::BUILDING_POOL);
 
-    if (currentCapacity - currentUsed < PRESERVED_POOL_SIZE)
+    if (currentCapacity < currentUsed + PRESERVED_POOL_SIZE)
     {
         DoPoolResize(currentUsed + PRESERVED_POOL_SIZE);
     }
