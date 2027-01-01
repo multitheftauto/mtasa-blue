@@ -14,6 +14,7 @@
 #include "CMainConfig.h"
 #include "CBandwidthSettings.h"
 #include "CTickRateSettings.h"
+#include "SyncKinematicsSettings.h"
 #include "Utils.h"
 #include "ASE.h"
 #include "CGame.h"
@@ -28,8 +29,9 @@
 
 extern CGame* g_pGame;
 
-CBandwidthSettings* g_pBandwidthSettings = new CBandwidthSettings();
-CTickRateSettings   g_TickRateSettings;
+CBandwidthSettings*     g_pBandwidthSettings = new CBandwidthSettings();
+CTickRateSettings       g_TickRateSettings;
+CSyncKinematicsSettings g_SyncKinematicsSettings;
 
 using namespace std;
 
@@ -1527,6 +1529,8 @@ const std::vector<SIntSetting>& CMainConfig::GetIntSettingList()
         {true, true, 50, 130, 400, "unoccupied_vehicle_syncer_distance", &g_TickRateSettings.iUnoccupiedVehicleSyncerDistance, &CMainConfig::OnTickRateChange},
         {true, true, 0, 30, 130, "vehicle_contact_sync_radius", &g_TickRateSettings.iVehicleContactSyncRadius, &CMainConfig::OnTickRateChange},
         {true, true, 5, 100, 500, "player_teleport_alert", &g_TickRateSettings.playerTeleportAlert, &CMainConfig::OnTickRateChange},
+        {true, true, 0, 12, 100, "sync_max_position_delta", &g_SyncKinematicsSettings.iMaxPositionDeltaPerPacket, NULL},
+        {true, true, 0, 1, 1, "sync_kinematics_leash", &g_SyncKinematicsSettings.iLeashEnabled, NULL},
         {false, false, 0, 1, 2, "compact_internal_databases", &m_iCompactInternalDatabases, NULL},
         {true, true, 0, 1, 2, "minclientversion_auto_update", &m_iMinClientVersionAutoUpdate, NULL},
         {true, true, 0, 0, 100, "server_logic_fps_limit", &m_iServerLogicFpsLimit, NULL},

@@ -20,6 +20,7 @@
 #include "CColManager.h"
 #include "CSpatialDatabase.h"
 #include "CPlayerCamera.h"
+#include "SyncKinematicsValidation.h"
 
 CPedSync::CPedSync(CPlayerManager* pPlayerManager, CPedManager* pPedManager)
 {
@@ -242,6 +243,12 @@ void CPedSync::Packet_PedSync(CPedSyncPacket& Packet)
         // Check if the time context matches.
         if (pPed->GetSyncer() != pPlayer || !pPed->CanUpdateSync(Data.ucSyncTimeContext))
             continue;
+
+        if (Data.ucFlags & 0x01)
+        {
+            if (!ValidateSyncerKinematicsUpdate(pPed, pPlayer, Data.position.data.vecPosition))
+                continue;
+        }
 
         // Apply the data to the ped
         if (Data.ucFlags & 0x01)

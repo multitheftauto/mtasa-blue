@@ -11,7 +11,10 @@
 
 #include "StdInc.h"
 #include "CObjectSyncPacket.h"
+#include "CGame.h"
 #include <net/SyncStructures.h>
+
+extern CGame* g_pGame;
 
 CObjectSyncPacket::~CObjectSyncPacket()
 {
@@ -25,9 +28,16 @@ CObjectSyncPacket::~CObjectSyncPacket()
 
 bool CObjectSyncPacket::Read(NetBitStreamInterface& BitStream)
 {
-    // While we're not out of bytes
-    while (BitStream.GetNumberOfUnreadBits() > 8)
+    const uint uiMaxCount = static_cast<uint>(g_pGame->GetObjectManager()->Count()) * 2u + 10u;
+
+    for (uint i = 0; BitStream.GetNumberOfUnreadBits() > 8; ++i)
     {
+        if (i > uiMaxCount)
+        {
+            CLogger::LogPrintf("WARN: Received excess object sync data (%u bytes)\n", BitStream.GetNumberOfUnreadBits() / 8);
+            break;
+        }
+
         // Read out the sync data
         SyncData* pData = new SyncData;
         pData->bSend = false;

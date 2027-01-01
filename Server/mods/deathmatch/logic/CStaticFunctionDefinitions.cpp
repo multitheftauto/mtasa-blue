@@ -1337,6 +1337,10 @@ bool CStaticFunctionDefinitions::SetElementPosition(CElement* pElement, const CV
         CPlayer* player = static_cast<CPlayer*>(pElement);
         player->SetTeleported(true);
     }
+    else if (pElement->GetType() == CElement::VEHICLE || pElement->GetType() == CElement::OBJECT || pElement->GetType() == CElement::PED)
+    {
+        pElement->SetServerAuthorizedKinematicsSync(true);
+    }
 
     // Update our position for that entity.
     pElement->SetPosition(vecPosition);

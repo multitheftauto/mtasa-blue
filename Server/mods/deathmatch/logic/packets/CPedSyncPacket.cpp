@@ -11,6 +11,9 @@
 
 #include "StdInc.h"
 #include "CPedSyncPacket.h"
+#include "CGame.h"
+
+extern CGame* g_pGame;
 
 CPedSyncPacket::CPedSyncPacket(SyncData& ReadData)
 {
@@ -20,9 +23,16 @@ CPedSyncPacket::CPedSyncPacket(SyncData& ReadData)
 
 bool CPedSyncPacket::Read(NetBitStreamInterface& BitStream)
 {
-    // While we're not out of bytes
-    while (BitStream.GetNumberOfUnreadBits() > 32)
+    const uint uiMaxCount = static_cast<uint>(g_pGame->GetPedManager()->Count()) * 2u + 10u;
+
+    for (uint i = 0; BitStream.GetNumberOfUnreadBits() > 32; ++i)
     {
+        if (i > uiMaxCount)
+        {
+            CLogger::LogPrintf("WARN: Received excess ped sync data (%u bytes)\n", BitStream.GetNumberOfUnreadBits() / 8);
+            break;
+        }
+
         // Read out the sync data
         SyncData Data;
 

@@ -18,6 +18,7 @@
 #include "Utils.h"
 #include "lua/CLuaFunctionParseHelpers.h"
 #include "net/SyncStructures.h"
+#include "SyncKinematicsSettings.h"
 
 extern CGame* g_pGame;
 
@@ -180,8 +181,12 @@ bool CVehiclePuresyncPacket::Read(NetBitStreamInterface& BitStream)
                 if (!BitStream.ReadBit(bHasTrailer))
                     return false;
 
+                unsigned int uiTrailerChainLength = 0;
                 while (bHasTrailer)
                 {
+                    if (uiTrailerChainLength++ > MAX_VEHICLE_TRAILER_CHAIN)
+                        return false;
+
                     BitStream.Read(TrailerID);
                     CVehicle* pTrailer = GetElementFromId<CVehicle>(TrailerID);
 
