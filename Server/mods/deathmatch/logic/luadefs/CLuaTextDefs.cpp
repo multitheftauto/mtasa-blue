@@ -11,34 +11,33 @@
 
 #include "StdInc.h"
 #include "CLuaTextDefs.h"
-#include "CScriptArgReader.h"
-#include <lua/CLuaFunctionParser.h>
+#include "lua/CLuaFunctionParser.h"
 
 void CLuaTextDefs::LoadFunctions()
 {
     constexpr static const std::pair<const char*, lua_CFunction> functions[]{
-        {"textCreateDisplay", textCreateDisplay},
-        {"textDestroyDisplay", textDestroyDisplay},
-        {"textCreateTextItem", textCreateTextItem},
-        {"textDestroyTextItem", textDestroyTextItem},
+        {"textCreateDisplay", ArgumentParserWarn<false, textCreateDisplay>},
+        {"textDestroyDisplay", ArgumentParserWarn<false, textDestroyDisplay>},
+        {"textCreateTextItem", ArgumentParserWarn<false, textCreateTextItem>},
+        {"textDestroyTextItem", ArgumentParserWarn<false, textDestroyTextItem>},
 
-        {"textDisplayAddText", textDisplayAddText},
-        {"textDisplayRemoveText", textDisplayRemoveText},
-        {"textDisplayAddObserver", textDisplayAddObserver},
-        {"textDisplayRemoveObserver", textDisplayRemoveObserver},
-        {"textDisplayIsObserver", textDisplayIsObserver},
-        {"textDisplayGetObservers", textDisplayGetObservers},
+        {"textDisplayAddText", ArgumentParserWarn<false, textDisplayAddText>},
+        {"textDisplayRemoveText", ArgumentParserWarn<false, textDisplayRemoveText>},
+        {"textDisplayAddObserver", ArgumentParserWarn<false, textDisplayAddObserver>},
+        {"textDisplayRemoveObserver", ArgumentParserWarn<false, textDisplayRemoveObserver>},
+        {"textDisplayIsObserver", ArgumentParserWarn<false, textDisplayIsObserver>},
+        {"textDisplayGetObservers", ArgumentParserWarn<false, textDisplayGetObservers>},
 
-        {"textItemSetText", textItemSetText},
-        {"textItemGetText", textItemGetText},
-        {"textItemSetScale", textItemSetScale},
-        {"textItemGetScale", textItemGetScale},
-        {"textItemSetPosition", textItemSetPosition},
-        {"textItemGetPosition", textItemGetPosition},
-        {"textItemSetColor", textItemSetColor},
-        {"textItemGetColor", textItemGetColor},
-        {"textItemSetPriority", textItemSetPriority},
-        {"textItemGetPriority", textItemGetPriority},
+        {"textItemSetText", ArgumentParserWarn<false, textItemSetText>},
+        {"textItemGetText", ArgumentParserWarn<false, textItemGetText>},
+        {"textItemSetScale", ArgumentParserWarn<false, textItemSetScale>},
+        {"textItemGetScale", ArgumentParserWarn<false, textItemGetScale>},
+        {"textItemSetPosition", ArgumentParserWarn<false, textItemSetPosition>},
+        {"textItemGetPosition", ArgumentParserWarn<false, textItemGetPosition>},
+        {"textItemSetColor", ArgumentParserWarn<false, textItemSetColor>},
+        {"textItemGetColor", ArgumentParserWarn<false, textItemGetColor>},
+        {"textItemSetPriority", ArgumentParserWarn<false, textItemSetPriority>},
+        {"textItemGetPriority", ArgumentParserWarn<false, textItemGetPriority>},
     };
 
     // Add functions
@@ -61,7 +60,7 @@ void CLuaTextDefs::AddClass(lua_State* luaVM)
     lua_classfunction(luaVM, "isObserver", "textDisplayIsObserver");
     lua_classfunction(luaVM, "getObservers", "textDisplayGetObservers");
 
-    lua_classvariable(luaVM, "observers", NULL, "textDisplayGetObservers");
+    lua_classvariable(luaVM, "observers", nullptr, "textDisplayGetObservers");
 
     lua_registerclass(luaVM, "TextDisplay");
 
@@ -86,406 +85,138 @@ void CLuaTextDefs::AddClass(lua_State* luaVM)
     lua_classvariable(luaVM, "priority", "textItemSetPriority", "textItemGetPriority");
     lua_classvariable(luaVM, "scale", "textItemSetScale", "textItemGetScale");
     lua_classvariable(luaVM, "text", "textItemSetText", "textItemGetText");
-    lua_classvariable(luaVM, "position", "textItemSetPosition", "textItemGetPosition", textItemSetPosition, ArgumentParserWarn<false, OOP_textItemGetPosition>);
+    lua_classvariable(luaVM, "position", "textItemSetPosition", "textItemGetPosition", ArgumentParserWarn<false, textItemSetPosition>,
+                      ArgumentParserWarn<false, OOP_textItemGetPosition>);
 
     lua_registerclass(luaVM, "TextItem");
 }
 
-int CLuaTextDefs::textCreateDisplay(lua_State* luaVM)
+CTextDisplay* CLuaTextDefs::textCreateDisplay(lua_State* luaVM)
 {
-    // Get our current VM
-    CLuaMain* luaMain = m_pLuaManager->GetVirtualMachine(luaVM);
-    if (luaMain)
-    {
-        // Create a text display and return it
-        CTextDisplay* textDisplay = luaMain->CreateDisplay();
-        lua_pushtextdisplay(luaVM, textDisplay);
-        return 1;
-    }
-
-    lua_pushboolean(luaVM, false);
-    return 1;
+    return lua_getownercluamain(luaVM).CreateDisplay();
 }
 
-int CLuaTextDefs::textDestroyDisplay(lua_State* luaVM)
+bool CLuaTextDefs::textDestroyDisplay(lua_State* luaVM, CTextDisplay* textDisplay)
 {
-    CTextDisplay* pTextDisplay;
+    lua_getownercluamain(luaVM).DestroyDisplay(textDisplay);
+    return true;
+}
 
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadUserData(pTextDisplay);
-
-    if (!argStream.HasErrors())
+CTextItem* CLuaTextDefs::textCreateTextItem(lua_State* luaVM, std::optional<std::string> text, std::optional<float> x, std::optional<float> y,
+                                            std::optional<std::variant<std::int32_t, std::string>> priority, std::optional<std::uint8_t> red,
+                                            std::optional<std::uint8_t> green, std::optional<std::uint8_t> blue, std::optional<std::uint8_t> alpha,
+                                            std::optional<float> scale, std::optional<std::string> horizontalAlign, std::optional<std::string> verticalAlign,
+                                            std::optional<std::uint8_t> shadowAlpha)
+{
+    int priorityValue = PRIORITY_LOW;
+    if (priority.has_value())
     {
-        CLuaMain* luaMain = m_pLuaManager->GetVirtualMachine(luaVM);
-        if (luaMain)
+        if (const auto* priorityName = std::get_if<std::string>(&*priority))
         {
-            luaMain->DestroyDisplay(pTextDisplay);
-
-            lua_pushboolean(luaVM, true);
-            return 1;
+            if (*priorityName == "high")
+                priorityValue = PRIORITY_HIGH;
+            else if (*priorityName == "medium")
+                priorityValue = PRIORITY_MEDIUM;
         }
-    }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
-
-    lua_pushboolean(luaVM, false);
-    return 1;
-}
-
-int CLuaTextDefs::textCreateTextItem(lua_State* luaVM)
-{
-    SString       strText, strHorzAlign, strVertAlign;
-    float         fX, fY, fScale;
-    int           iPriority;
-    SColorRGBA    color(255, 255, 255, 255);
-    unsigned char ucShadowAlpha;
-
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadString(strText, "");
-    argStream.ReadNumber(fX, 0.5f);
-    argStream.ReadNumber(fY, 0.5f);
-
-    if (argStream.NextIsString())
-    {
-        SString strPriority;
-        argStream.ReadString(strPriority);
-
-        if (strPriority == "high")
-            iPriority = PRIORITY_HIGH;
-        else if (strPriority == "medium")
-            iPriority = PRIORITY_MEDIUM;
         else
-            iPriority = PRIORITY_LOW;
-    }
-    else
-    {
-        argStream.ReadNumber(iPriority, PRIORITY_LOW);
-    }
-
-    argStream.ReadNumber(color.R, 255);
-    argStream.ReadNumber(color.G, 255);
-    argStream.ReadNumber(color.B, 255);
-    argStream.ReadNumber(color.A, 255);
-    argStream.ReadNumber(fScale, 1);
-    argStream.ReadString(strHorzAlign, "left");
-    argStream.ReadString(strVertAlign, "top");
-    argStream.ReadNumber(ucShadowAlpha, 0);
-
-    if (!argStream.HasErrors())
-    {
-        unsigned char ucFormat = 0;
-        if (strHorzAlign == "center")
-            ucFormat |= 0x00000001;  // DT_CENTER
-        else if (strHorzAlign == "right")
-            ucFormat |= 0x00000002;  // DT_RIGHT
-
-        if (strVertAlign == "center")
-            ucFormat |= 0x00000004;  // DT_VCENTER
-        else if (strVertAlign == "bottom")
-            ucFormat |= 0x00000008;  // DT_BOTTOM
-
-        // Grab our virtual machine
-        CLuaMain* luaMain = m_pLuaManager->GetVirtualMachine(luaVM);
-        if (luaMain)
         {
-            CTextItem* pTextItem = luaMain->CreateTextItem(strText, fX, fY, (eTextPriority)iPriority, color, fScale, ucFormat, ucShadowAlpha);
-            lua_pushtextitem(luaVM, pTextItem);
-            return 1;
+            priorityValue = std::get<std::int32_t>(*priority);
         }
     }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
 
-    lua_pushboolean(luaVM, false);
-    return 1;
+    const std::string horizontalAlignment = horizontalAlign.value_or("left");
+    const std::string verticalAlignment = verticalAlign.value_or("top");
+
+    unsigned char format = 0;
+    if (horizontalAlignment == "center")
+        format |= 0x00000001;  // DT_CENTER
+    else if (horizontalAlignment == "right")
+        format |= 0x00000002;  // DT_RIGHT
+
+    if (verticalAlignment == "center")
+        format |= 0x00000004;  // DT_VCENTER
+    else if (verticalAlignment == "bottom")
+        format |= 0x00000008;  // DT_BOTTOM
+
+    const std::string itemText = text.value_or("");
+    SColor            color = SColorRGBA(red.value_or(255), green.value_or(255), blue.value_or(255), alpha.value_or(255));
+
+    return lua_getownercluamain(luaVM).CreateTextItem(itemText.c_str(), x.value_or(0.5f), y.value_or(0.5f), static_cast<eTextPriority>(priorityValue), color,
+                                                      scale.value_or(1.0f), format, shadowAlpha.value_or(0));
 }
 
-int CLuaTextDefs::textDestroyTextItem(lua_State* luaVM)
+bool CLuaTextDefs::textDestroyTextItem(lua_State* luaVM, CTextItem* textItem)
 {
-    CTextItem* pTextItem;
-
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadUserData(pTextItem);
-
-    if (!argStream.HasErrors())
-    {
-        CLuaMain* luaMain = m_pLuaManager->GetVirtualMachine(luaVM);
-        if (luaMain)
-        {
-            luaMain->DestroyTextItem(pTextItem);
-
-            lua_pushboolean(luaVM, true);
-            return 1;
-        }
-    }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
-
-    lua_pushboolean(luaVM, false);
-    return 1;
+    lua_getownercluamain(luaVM).DestroyTextItem(textItem);
+    return true;
 }
 
-int CLuaTextDefs::textDisplayAddText(lua_State* luaVM)
+bool CLuaTextDefs::textDisplayAddText(CTextDisplay* textDisplay, CTextItem* textItem)
 {
-    CTextDisplay* pTextDisplay;
-    CTextItem*    pTextItem;
-
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadUserData(pTextDisplay);
-    argStream.ReadUserData(pTextItem);
-
-    if (!argStream.HasErrors())
-    {
-        pTextDisplay->Add(pTextItem);
-
-        lua_pushboolean(luaVM, true);
-        return 1;
-    }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
-
-    lua_pushboolean(luaVM, false);
-    return 1;
+    textDisplay->Add(textItem);
+    return true;
 }
 
-int CLuaTextDefs::textDisplayRemoveText(lua_State* luaVM)
+bool CLuaTextDefs::textDisplayRemoveText(CTextDisplay* textDisplay, CTextItem* textItem)
 {
-    CTextDisplay* pTextDisplay;
-    CTextItem*    pTextItem;
-
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadUserData(pTextDisplay);
-    argStream.ReadUserData(pTextItem);
-
-    if (!argStream.HasErrors())
-    {
-        pTextDisplay->Remove(pTextItem);
-
-        lua_pushboolean(luaVM, true);
-        return 1;
-    }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
-
-    lua_pushboolean(luaVM, false);
-    return 1;
+    textDisplay->Remove(textItem);
+    return true;
 }
 
-int CLuaTextDefs::textDisplayAddObserver(lua_State* luaVM)
+bool CLuaTextDefs::textDisplayAddObserver(CTextDisplay* textDisplay, CPlayer* player)
 {
-    CTextDisplay* pTextDisplay;
-    CPlayer*      pPlayer;
-
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadUserData(pTextDisplay);
-    argStream.ReadUserData(pPlayer);
-
-    if (!argStream.HasErrors())
-    {
-        pTextDisplay->AddObserver(pPlayer);
-
-        lua_pushboolean(luaVM, true);
-        return 1;
-    }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
-
-    lua_pushboolean(luaVM, false);
-    return 1;
+    textDisplay->AddObserver(player);
+    return true;
 }
 
-int CLuaTextDefs::textDisplayRemoveObserver(lua_State* luaVM)
+bool CLuaTextDefs::textDisplayRemoveObserver(CTextDisplay* textDisplay, CPlayer* player)
 {
-    CTextDisplay* pTextDisplay;
-    CPlayer*      pPlayer;
-
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadUserData(pTextDisplay);
-    argStream.ReadUserData(pPlayer);
-
-    if (!argStream.HasErrors())
-    {
-        pTextDisplay->RemoveObserver(pPlayer);
-
-        lua_pushboolean(luaVM, true);
-        return 1;
-    }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
-
-    lua_pushboolean(luaVM, false);
-    return 1;
+    textDisplay->RemoveObserver(player);
+    return true;
 }
 
-int CLuaTextDefs::textDisplayIsObserver(lua_State* luaVM)
+bool CLuaTextDefs::textDisplayIsObserver(CTextDisplay* textDisplay, CPlayer* player)
 {
-    CTextDisplay* pTextDisplay;
-    CPlayer*      pPlayer;
-
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadUserData(pTextDisplay);
-    argStream.ReadUserData(pPlayer);
-
-    if (!argStream.HasErrors())
-    {
-        lua_pushboolean(luaVM, pTextDisplay->IsObserver(pPlayer));
-        return 1;
-    }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
-
-    lua_pushboolean(luaVM, false);
-    return 1;
+    return textDisplay->IsObserver(player);
 }
 
-int CLuaTextDefs::textDisplayGetObservers(lua_State* luaVM)
+std::vector<CPlayer*> CLuaTextDefs::textDisplayGetObservers(CTextDisplay* textDisplay)
 {
-    CTextDisplay* pTextDisplay;
-
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadUserData(pTextDisplay);
-
-    if (!argStream.HasErrors())
-    {
-        lua_newtable(luaVM);
-        pTextDisplay->GetObservers(luaVM);
-
-        return 1;
-    }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
-
-    lua_pushboolean(luaVM, false);
-    return 1;
+    return textDisplay->GetObservers();
 }
 
-int CLuaTextDefs::textItemSetText(lua_State* luaVM)
+bool CLuaTextDefs::textItemSetText(CTextItem* textItem, std::string text)
 {
-    CTextItem* pTextItem;
-    SString    strText;
-
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadUserData(pTextItem);
-    argStream.ReadString(strText);
-
-    if (!argStream.HasErrors())
-    {
-        pTextItem->SetText(strText);
-
-        lua_pushboolean(luaVM, true);
-        return 1;
-    }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
-
-    lua_pushboolean(luaVM, false);
-    return 1;
+    textItem->SetText(text.c_str());
+    return true;
 }
 
-int CLuaTextDefs::textItemGetText(lua_State* luaVM)
+std::string CLuaTextDefs::textItemGetText(CTextItem* textItem)
 {
-    CTextItem* pTextItem;
-
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadUserData(pTextItem);
-
-    if (!argStream.HasErrors())
-    {
-        lua_pushstring(luaVM, pTextItem->GetText());
-        return 1;
-    }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
-
-    lua_pushboolean(luaVM, false);
-    return 1;
+    return std::string(textItem->GetText());
 }
 
-int CLuaTextDefs::textItemSetScale(lua_State* luaVM)
+bool CLuaTextDefs::textItemSetScale(CTextItem* textItem, float scale)
 {
-    CTextItem* pTextItem;
-    float      fScale;
-
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadUserData(pTextItem);
-    argStream.ReadNumber(fScale);
-
-    if (!argStream.HasErrors())
-    {
-        pTextItem->SetScale(fScale);
-
-        lua_pushboolean(luaVM, true);
-        return 1;
-    }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
-
-    lua_pushboolean(luaVM, false);
-    return 1;
+    textItem->SetScale(scale);
+    return true;
 }
 
-int CLuaTextDefs::textItemGetScale(lua_State* luaVM)
+float CLuaTextDefs::textItemGetScale(CTextItem* textItem) noexcept
 {
-    CTextItem* pTextItem;
-
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadUserData(pTextItem);
-
-    if (!argStream.HasErrors())
-    {
-        lua_pushnumber(luaVM, pTextItem->GetScale());
-        return 1;
-    }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
-
-    lua_pushboolean(luaVM, false);
-    return 1;
+    return textItem->GetScale();
 }
 
-int CLuaTextDefs::textItemSetPosition(lua_State* luaVM)
+bool CLuaTextDefs::textItemSetPosition(CTextItem* textItem, CVector2D position)
 {
-    // Accept Vector2 as well so textItem.position = Vector2(...) works via the OOP property
-    CTextItem* pTextItem;
-    CVector2D  vecPosition;
-
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadUserData(pTextItem);
-    argStream.ReadVector2D(vecPosition);
-
-    if (!argStream.HasErrors())
-    {
-        pTextItem->SetPosition(vecPosition);
-
-        lua_pushboolean(luaVM, true);
-        return 1;
-    }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
-
-    lua_pushboolean(luaVM, false);
-    return 1;
+    textItem->SetPosition(position);
+    return true;
 }
 
-int CLuaTextDefs::textItemGetPosition(lua_State* luaVM)
+CLuaMultiReturn<float, float> CLuaTextDefs::textItemGetPosition(CTextItem* textItem) noexcept
 {
-    CTextItem* pTextItem;
-
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadUserData(pTextItem);
-
-    if (!argStream.HasErrors())
-    {
-        CVector2D vecPosition = pTextItem->GetPosition();
-        lua_pushnumber(luaVM, vecPosition.fX);
-        lua_pushnumber(luaVM, vecPosition.fY);
-        return 2;
-    }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
-
-    lua_pushboolean(luaVM, false);
-    return 1;
+    const CVector2D& position = textItem->GetPosition();
+    return CLuaMultiReturn<float, float>{position.fX, position.fY};
 }
 
 std::variant<CLuaMultiReturn<float, float>, CVector2D> CLuaTextDefs::OOP_textItemGetPosition(lua_State* luaVM, CTextItem* textItem)
@@ -499,106 +230,45 @@ std::variant<CLuaMultiReturn<float, float>, CVector2D> CLuaTextDefs::OOP_textIte
     return vecPosition;
 }
 
-int CLuaTextDefs::textItemSetColor(lua_State* luaVM)
+bool CLuaTextDefs::textItemSetColor(CTextItem* textItem, std::uint8_t red, std::uint8_t green, std::uint8_t blue, std::uint8_t alpha)
 {
-    CTextItem* pTextItem;
-    SColor     color;
+    SColor color;
+    color.R = red;
+    color.G = green;
+    color.B = blue;
+    color.A = alpha;
 
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadUserData(pTextItem);
-    argStream.ReadNumber(color.R);
-    argStream.ReadNumber(color.G);
-    argStream.ReadNumber(color.B);
-    argStream.ReadNumber(color.A);
-
-    if (!argStream.HasErrors())
-    {
-        pTextItem->SetColor(color);
-
-        lua_pushboolean(luaVM, true);
-        return 1;
-    }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
-
-    lua_pushboolean(luaVM, false);
-    return 1;
+    textItem->SetColor(color);
+    return true;
 }
 
-int CLuaTextDefs::textItemGetColor(lua_State* luaVM)
+CLuaMultiReturn<float, float, float, float> CLuaTextDefs::textItemGetColor(CTextItem* textItem) noexcept
 {
-    CTextItem* pTextItem;
-
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadUserData(pTextItem);
-
-    if (!argStream.HasErrors())
-    {
-        SColor color = pTextItem->GetColor();
-        lua_pushnumber(luaVM, color.R);
-        lua_pushnumber(luaVM, color.G);
-        lua_pushnumber(luaVM, color.B);
-        lua_pushnumber(luaVM, color.A);
-        return 4;
-    }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
-
-    lua_pushboolean(luaVM, false);
-    return 1;
+    SColor color = textItem->GetColor();
+    return CLuaMultiReturn<float, float, float, float>{color.R, color.G, color.B, color.A};
 }
 
-int CLuaTextDefs::textItemSetPriority(lua_State* luaVM)
+bool CLuaTextDefs::textItemSetPriority(CTextItem* textItem, std::variant<std::int32_t, std::string> priority)
 {
-    CTextItem* pTextItem;
-    int        iPriority;
-
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadUserData(pTextItem);
-    if (argStream.NextIsString())
+    int priorityValue = PRIORITY_LOW;
+    if (const auto* priorityNumber = std::get_if<std::int32_t>(&priority))
     {
-        SString strPriority;
-        argStream.ReadString(strPriority);
-
-        if (strPriority == "high")
-            iPriority = PRIORITY_HIGH;
-        else if (strPriority == "medium")
-            iPriority = PRIORITY_MEDIUM;
-        else
-            iPriority = PRIORITY_LOW;
+        priorityValue = *priorityNumber;
     }
     else
     {
-        argStream.ReadNumber(iPriority);
+        const auto& priorityName = std::get<std::string>(priority);
+        if (priorityName == "high")
+            priorityValue = PRIORITY_HIGH;
+        else if (priorityName == "medium")
+            priorityValue = PRIORITY_MEDIUM;
     }
 
-    if (!argStream.HasErrors())
-    {
-        pTextItem->SetPriority((eTextPriority)iPriority);
-        return 1;
-    }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
-
-    lua_pushboolean(luaVM, false);
-    return 1;
+    textItem->SetPriority(static_cast<eTextPriority>(priorityValue));
+    return true;
 }
 
-int CLuaTextDefs::textItemGetPriority(lua_State* luaVM)
+int CLuaTextDefs::textItemGetPriority(CTextItem* textItem) noexcept
 {
-    CTextItem* pTextItem;
-
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadUserData(pTextItem);
-
-    if (!argStream.HasErrors())
-    {
-        lua_pushnumber(luaVM, pTextItem->GetPriority());
-        return 1;
-    }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
-
-    lua_pushboolean(luaVM, false);
-    return 1;
+    return static_cast<int>(textItem->GetPriority());
 }

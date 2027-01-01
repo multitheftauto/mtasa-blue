@@ -14,6 +14,7 @@ class CTextDisplay;
 #pragma once
 
 #include <list>
+#include <vector>
 #include "CPlayer.h"
 #include "CTextItem.h"
 
@@ -23,13 +24,13 @@ public:
     CTextDisplay();
     ~CTextDisplay();
 
-    void AddObserver(CPlayer* pPlayer);
-    void RemoveObserver(CPlayer* pPlayer);
-    bool IsObserver(CPlayer* pPlayer);
-    void GetObservers(lua_State* pLua);
-    void AddObserver(CPlayerTextManager* pTextManager);
-    void RemoveObserver(CPlayerTextManager* pTextManager);
-    void Update(CTextItem* pTextItem, bool bRemovedFromDisplay = false);
+    void                  AddObserver(CPlayer* pPlayer);
+    void                  RemoveObserver(CPlayer* pPlayer);
+    bool                  IsObserver(CPlayer* pPlayer);
+    std::vector<CPlayer*> GetObservers();
+    void                  AddObserver(CPlayerTextManager* pTextManager);
+    void                  RemoveObserver(CPlayerTextManager* pTextManager);
+    void                  Update(CTextItem* pTextItem, bool bRemovedFromDisplay = false);
 
     void Add(CTextItem* pTextItem);
     void Remove(CTextItem* pTextItem, bool bRemoveFromList = true);
