@@ -3943,6 +3943,8 @@ void CClientGame::PreWorldProcessHandler()
 
 void CClientGame::PostWorldProcessHandler()
 {
+    m_pManager->GetPedManager()->ApplyDeferredKills();
+
     // CWorld::Process has just overwritten ped headings, restore script-set ones before onClientPreRender, sync and rendering read them
     m_pManager->GetPedManager()->ReapplyScriptRotations();
 
@@ -4592,7 +4594,10 @@ bool CClientGame::ApplyPedDamageFromGame(eWeaponType weaponUsed, float fDamage, 
                     AssocGroupId animGroup;
                     AnimationId  animID;
                     GetDeathAnim(pDamagedPed, pEvent, animGroup, animID);
-                    pDamagedPed->Kill(weaponUsed, hitZone, false, false, animGroup, animID);
+                    if (weaponUsed == WEAPONTYPE_DROWNING && pDamagedPed->GetSwimmingTask())
+                        pDamagedPed->DeferKill(weaponUsed, animGroup, animID);
+                    else
+                        pDamagedPed->Kill(weaponUsed, hitZone, false, false, animGroup, animID);
                     return true;
                 }
                 if (fPreviousHealth > 0.0f)
