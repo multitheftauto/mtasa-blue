@@ -4180,7 +4180,7 @@ static void __declspec(naked) HOOK_ComputeDamageResponse_StartChoking()
     __asm
     {
         // Get weapon type before pushad to avoid stack offset corruption
-        mov     al, [esp+0x8]
+        mov     al, [esp+0x6C]
         mov     ucChokingWeaponType, al
 
         pushad
