@@ -1637,12 +1637,19 @@ void CVehicleSA::RecalculateDoorModelFlags()
     }
     boot.m_fClosedAngle = 0.0f;
 
+    std::uint32_t model = GetModelIndex();
+    if (CModelInfo* pModelInfo = pGame->GetModelInfo(model); pModelInfo && (model < 400 || model > 611))
+        model = pModelInfo->GetParentID();
+
+    const CHandlingEntry* pOriginal = pGame->GetHandlingManager()->GetOriginalHandlingData(model);
+    const bool            bNoDoorsByDefault = pOriginal && (pOriginal->GetModelFlags() & MODELFLAGS_NO_DOORS);
+
     // Same constructor-only story again: NO_DOORS marks the four side doors missing once, at
     // creation, and removing the flag doesn't restore them, since the constructor never does that
     // either. The status alone isn't enough on a live vehicle, though; a locked vehicle's front
     // doors quietly turn the request into a dent instead, so the door mesh is hidden directly here
     // too.
-    if (uiModelFlags & MODELFLAGS_NO_DOORS)
+    if ((uiModelFlags & MODELFLAGS_NO_DOORS) && !bNoDoorsByDefault)
     {
         struct SSideDoor
         {
