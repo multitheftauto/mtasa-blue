@@ -74,6 +74,9 @@ std::variant<CPickup*, bool> CLuaPickupDefs::CreatePickup(lua_State* luaVM, CVec
         m_pPlayerManager->BroadcastOnlyJoined(packet);
     }
 
+    if (CElementGroup* elementGroup = resource.GetElementGroup())
+        elementGroup->Add(pickup);
+
     return pickup;
 }
 
