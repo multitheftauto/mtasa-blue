@@ -77,6 +77,7 @@ private:
     std::list<CClientStreamElement*>                 m_ActiveElements;
     std::unordered_set<CClientStreamElement*>        m_ActiveElementSet;
     std::list<CClientStreamElement*>                 m_ToStreamOut;
+    bool                                             m_bHasInactiveElements = false;
 
     static void* pAddingElement;
 };

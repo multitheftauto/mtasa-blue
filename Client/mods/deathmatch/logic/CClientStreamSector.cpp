@@ -155,18 +155,3 @@ void CClientStreamSector::AddElements(list<CClientStreamElement*>* pList, std::u
         pList->push_back(*iter);
     }
 }
-
-void CClientStreamSector::RemoveElements(list<CClientStreamElement*>* pList, std::unordered_set<CClientStreamElement*>* pSet)
-{
-    if (m_Elements.empty())
-        return;
-
-    if (pSet)
-    {
-        for (CClientStreamElement* pElement : m_Elements)
-            pSet->erase(pElement);
-    }
-
-    // list::remove per element walks the whole active list each time, so strip our elements in a single pass
-    pList->remove_if([this](CClientStreamElement* pElement) { return pElement->GetStreamSector() == this; });
-}
