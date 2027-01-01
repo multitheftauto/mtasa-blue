@@ -505,13 +505,15 @@ bool CWorldSA::ProcessLineOfSight(const CVector* vecStart, const CVector* vecEnd
                     pBuildingResult->usLODModelID = 0;
 
                 pBuildingResult->pInterface = targetEntity;
-                pBuildingResult->vecPosition = targetEntity->m_transform.m_translate;
                 if (targetEntity->matrix)
                 {
+                    pBuildingResult->vecPosition = targetEntity->matrix->vPos;
                     CVector& vecRotation = pBuildingResult->vecRotation;
                     ConvertMatrixToEulerAngles(*targetEntity->matrix, vecRotation.fX, vecRotation.fY, vecRotation.fZ);
                     vecRotation = -vecRotation;
                 }
+                else
+                    pBuildingResult->vecPosition = targetEntity->m_transform.m_translate;
             }
             if (targetEntity && targetEntity->nType == ENTITY_TYPE_OBJECT)
             {
