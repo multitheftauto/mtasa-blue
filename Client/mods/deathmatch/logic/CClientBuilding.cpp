@@ -34,6 +34,10 @@ CClientBuilding::CClientBuilding(class CClientManager* pManager, ElementID ID, u
 
 CClientBuilding::~CClientBuilding()
 {
+    // The element deleter unlinks us first, but the manager deletes the buildings the server
+    // created directly on disconnect: without this their game buildings stay in the pool
+    Unlink();
+
     m_pBuildingManager->RemoveFromList(this);
 }
 
