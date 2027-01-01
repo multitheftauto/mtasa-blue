@@ -10,31 +10,30 @@
 
 #include "StdInc.h"
 #include "CLuaMarkerDefs.h"
-#include "CStaticFunctionDefinitions.h"
-#include "CScriptArgReader.h"
+#include "CDummy.h"
 #include "lua/CLuaFunctionParser.h"
 
 void CLuaMarkerDefs::LoadFunctions()
 {
     constexpr static const std::pair<const char*, lua_CFunction> functions[]{
         // Marker functions
-        {"createMarker", CreateMarker},
+        {"createMarker", ArgumentParserWarn<false, CreateMarker>},
 
         // Marker get functions
-        {"getMarkerCount", GetMarkerCount},
-        {"getMarkerType", GetMarkerType},
-        {"getMarkerSize", GetMarkerSize},
-        {"getMarkerColor", GetMarkerColor},
-        {"getMarkerTarget", GetMarkerTarget},
-        {"getMarkerIcon", GetMarkerIcon},
+        {"getMarkerCount", ArgumentParserWarn<false, GetMarkerCount>},
+        {"getMarkerType", ArgumentParserWarn<false, GetMarkerType>},
+        {"getMarkerSize", ArgumentParserWarn<false, GetMarkerSize>},
+        {"getMarkerColor", ArgumentParserWarn<false, GetMarkerColor>},
+        {"getMarkerTarget", ArgumentParserWarn<false, GetMarkerTarget>},
+        {"getMarkerIcon", ArgumentParserWarn<false, GetMarkerIcon>},
         {"getMarkerTargetArrowProperties", ArgumentParser<GetMarkerTargetArrowProperties>},
 
         // Marker set functions
-        {"setMarkerType", SetMarkerType},
-        {"setMarkerSize", SetMarkerSize},
-        {"setMarkerColor", SetMarkerColor},
-        {"setMarkerTarget", SetMarkerTarget},
-        {"setMarkerIcon", SetMarkerIcon},
+        {"setMarkerType", ArgumentParserWarn<false, SetMarkerType>},
+        {"setMarkerSize", ArgumentParserWarn<false, SetMarkerSize>},
+        {"setMarkerColor", ArgumentParserWarn<false, SetMarkerColor>},
+        {"setMarkerTarget", ArgumentParserWarn<false, SetMarkerTarget>},
+        {"setMarkerIcon", ArgumentParserWarn<false, SetMarkerIcon>},
         {"setMarkerTargetArrowProperties", ArgumentParser<SetMarkerTargetArrowProperties>},
     };
 
@@ -53,7 +52,7 @@ void CLuaMarkerDefs::AddClass(lua_State* luaVM)
     lua_classfunction(luaVM, "getMarkerType", "getMarkerType");
     lua_classfunction(luaVM, "getIcon", "getMarkerIcon");
     lua_classfunction(luaVM, "getSize", "getMarkerSize");
-    lua_classfunction(luaVM, "getTarget", "getMarkerTarget", OOP_GetMarkerTarget);
+    lua_classfunction(luaVM, "getTarget", "getMarkerTarget", ArgumentParserWarn<false, OOP_GetMarkerTarget>);
     lua_classfunction(luaVM, "getColor", "getMarkerColor");  // color
 
     lua_classfunction(luaVM, "setType", "setMarkerType");
@@ -66,361 +65,237 @@ void CLuaMarkerDefs::AddClass(lua_State* luaVM)
     lua_classvariable(luaVM, "icon", "setMarkerIcon", "getMarkerIcon");
     lua_classvariable(luaVM, "size", "setMarkerSize", "getMarkerSize");
 
-    lua_classvariable(luaVM, "target", "setMarkerTarget", "getMarkerTarget", SetMarkerTarget, OOP_GetMarkerTarget);
+    lua_classvariable(luaVM, "target", "setMarkerTarget", "getMarkerTarget", ArgumentParserWarn<false, SetMarkerTarget>,
+                      ArgumentParserWarn<false, OOP_GetMarkerTarget>);
     // lua_classvariable ( luaVM, "color", CLuaOOPDefs::SetMarkerColor, CLuaOOPDefs::GetMarkerColor ); color
 
     lua_registerclass(luaVM, "Marker", "Element");
 }
 
-int CLuaMarkerDefs::CreateMarker(lua_State* luaVM)
+std::variant<CMarker*, bool> CLuaMarkerDefs::CreateMarker(lua_State* luaVM, CVector position, std::optional<std::string> type, std::optional<float> size,
+                                                          std::optional<std::uint8_t> red, std::optional<std::uint8_t> green, std::optional<std::uint8_t> blue,
+                                                          std::optional<std::uint8_t> alpha, std::optional<std::variant<CElement*, bool>> visibleTo,
+                                                          std::optional<bool> ignoreAlphaLimits)
 {
-    CVector    vecPosition;
-    float      fSize;
-    SColorRGBA color(0, 0, 255, 255);
-    SString    strType;
-    CElement*  pVisibleTo;
-    bool       ignoreAlphaLimits;
+    const std::string markerType = type.value_or("default");
+    const auto        ucType = static_cast<unsigned char>(CMarkerManager::StringToType(markerType.c_str()));
+    if (ucType == CMarker::TYPE_INVALID)
+        return false;
 
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadVector3D(vecPosition);
-    argStream.ReadString(strType, "default");
-    argStream.ReadNumber(fSize, 4.0f);
-    argStream.ReadNumber(color.R, color.R);
-    argStream.ReadNumber(color.G, color.G);
-    argStream.ReadNumber(color.B, color.B);
-    argStream.ReadNumber(color.A, color.A);
+    CResource& resource = lua_getownerresource(luaVM);
 
-    if (argStream.NextIsBool() || argStream.NextIsNil())
+    CMarker* marker = m_pMarkerManager->Create(resource.GetDynamicElementRoot());
+    if (!marker)
+        return false;
+
+    SColor color = SColorRGBA(red.value_or(0), green.value_or(0), blue.value_or(255), alpha.value_or(255));
+
+    marker->SetPosition(position);
+    marker->SetMarkerType(ucType);
+    marker->SetIgnoreAlphaLimits(ignoreAlphaLimits.value_or(false));
+    marker->SetColor(color);
+    marker->SetSize(size.value_or(4.0f));
+
+    if (visibleTo.has_value())
     {
-        pVisibleTo = NULL;
-        argStream.m_iIndex++;
-    }
-    else
-        argStream.ReadUserData(pVisibleTo, m_pRootElement);
-
-    argStream.ReadBool(ignoreAlphaLimits, false);
-
-    if (!argStream.HasErrors())
-    {
-        CLuaMain* pLuaMain = g_pGame->GetLuaManager()->GetVirtualMachine(luaVM);
-        if (pLuaMain)
+        if (auto* targetElement = std::get_if<CElement*>(&*visibleTo))
         {
-            CResource* pResource = pLuaMain->GetResource();
-            if (pResource)
-            {
-                // Create it
-                CMarker* pMarker = CStaticFunctionDefinitions::CreateMarker(pResource, vecPosition, strType, fSize, color, pVisibleTo, ignoreAlphaLimits);
-                if (pMarker)
-                {
-                    CElementGroup* pGroup = pResource->GetElementGroup();
-                    if (pGroup)
-                    {
-                        pGroup->Add(pMarker);
-                    }
-                    lua_pushelement(luaVM, pMarker);
-                    return 1;
-                }
-            }
+            marker->RemoveVisibleToReference(m_pRootElement);
+            marker->AddVisibleToReference(*targetElement);
         }
     }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
 
-    lua_pushboolean(luaVM, false);
-    return 1;
+    if (CColShape* colShape = marker->GetColShape())
+        m_pColManager->DoHitDetection(m_pRootElement->GetPosition(), m_pRootElement, colShape, true);
+
+    // Tell everyone about it
+    if (resource.IsClientSynced())
+        marker->Sync(true);
+
+    if (CElementGroup* elementGroup = resource.GetElementGroup())
+        elementGroup->Add(marker);
+
+    return marker;
 }
 
-int CLuaMarkerDefs::GetMarkerCount(lua_State* luaVM)
+std::uint32_t CLuaMarkerDefs::GetMarkerCount() noexcept
 {
-    unsigned int uiCount = 0;
-    if (CStaticFunctionDefinitions::GetMarkerCount(uiCount))
-    {
-        lua_pushnumber(luaVM, static_cast<lua_Number>(uiCount));
-        return 1;
-    }
-
-    lua_pushboolean(luaVM, false);
-    return 1;
+    return m_pMarkerManager->Count();
 }
 
-int CLuaMarkerDefs::GetMarkerType(lua_State* luaVM)
+std::variant<std::string, bool> CLuaMarkerDefs::GetMarkerType(CMarker* marker)
 {
-    CMarker* pMarker;
+    char szMarkerType[64];
+    if (!CMarkerManager::TypeToString(marker->GetMarkerType(), szMarkerType))
+        return false;
 
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadUserData(pMarker);
-
-    if (!argStream.HasErrors())
-    {
-        char szMarkerType[64];
-        if (CStaticFunctionDefinitions::GetMarkerType(pMarker, szMarkerType))
-        {
-            lua_pushstring(luaVM, szMarkerType);
-            return 1;
-        }
-    }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
-
-    lua_pushboolean(luaVM, false);
-    return 1;
+    return std::string(szMarkerType);
 }
 
-int CLuaMarkerDefs::GetMarkerSize(lua_State* luaVM)
+float CLuaMarkerDefs::GetMarkerSize(CMarker* marker) noexcept
 {
-    CMarker* pMarker;
-
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadUserData(pMarker);
-
-    if (!argStream.HasErrors())
-    {
-        float fSize;
-        if (CStaticFunctionDefinitions::GetMarkerSize(pMarker, fSize))
-        {
-            lua_pushnumber(luaVM, static_cast<lua_Number>(fSize));
-            return 1;
-        }
-    }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
-
-    lua_pushboolean(luaVM, false);
-    return 1;
+    return marker->GetSize();
 }
 
-int CLuaMarkerDefs::GetMarkerColor(lua_State* luaVM)
+CLuaMultiReturn<float, float, float, float> CLuaMarkerDefs::GetMarkerColor(CMarker* marker) noexcept
 {
-    CMarker* pMarker;
+    SColor color = marker->GetColor();
 
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadUserData(pMarker);
+    // Check fake alpha for checkpoint and arrow markers when alpha limits are not ignored
+    const bool fakeAlpha =
+        !marker->AreAlphaLimitsIgnored() && (marker->GetMarkerType() == CMarker::TYPE_CHECKPOINT || marker->GetMarkerType() == CMarker::TYPE_ARROW);
 
-    if (!argStream.HasErrors())
-    {
-        SColor color;
-        if (CStaticFunctionDefinitions::GetMarkerColor(pMarker, color))
-        {
-            lua_pushnumber(luaVM, static_cast<lua_Number>(color.R));
-            lua_pushnumber(luaVM, static_cast<lua_Number>(color.G));
-            lua_pushnumber(luaVM, static_cast<lua_Number>(color.B));
-
-            if (!pMarker->AreAlphaLimitsIgnored() && (pMarker->GetMarkerType() == CMarker::TYPE_CHECKPOINT || pMarker->GetMarkerType() == CMarker::TYPE_ARROW))
-                lua_pushnumber(luaVM, 255);  // fake alpha
-            else
-                lua_pushnumber(luaVM, static_cast<lua_Number>(color.A));
-
-            return 4;
-        }
-    }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
-
-    lua_pushboolean(luaVM, false);
-    return 1;
+    return CLuaMultiReturn<float, float, float, float>{color.R, color.G, color.B, fakeAlpha ? 255.0f : static_cast<float>(color.A)};
 }
 
-int CLuaMarkerDefs::GetMarkerTarget(lua_State* luaVM)
+std::variant<CLuaMultiReturn<float, float, float>, bool> CLuaMarkerDefs::GetMarkerTarget(CMarker* marker)
 {
-    CMarker* pMarker;
+    if (!marker->HasTarget())
+        return false;
 
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadUserData(pMarker);
-
-    if (!argStream.HasErrors())
-    {
-        CVector vecTarget;
-        if (CStaticFunctionDefinitions::GetMarkerTarget(pMarker, vecTarget))
-        {
-            lua_pushnumber(luaVM, vecTarget.fX);
-            lua_pushnumber(luaVM, vecTarget.fY);
-            lua_pushnumber(luaVM, vecTarget.fZ);
-            return 3;
-        }
-    }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
-
-    lua_pushboolean(luaVM, false);
-    return 1;
+    const CVector& target = marker->GetTarget();
+    return CLuaMultiReturn<float, float, float>{target.fX, target.fY, target.fZ};
 }
 
-int CLuaMarkerDefs::OOP_GetMarkerTarget(lua_State* luaVM)
+std::variant<CVector, bool> CLuaMarkerDefs::OOP_GetMarkerTarget(CMarker* marker)
 {
-    CMarker* pMarker = NULL;
+    if (!marker->HasTarget())
+        return false;
 
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadUserData(pMarker);
-
-    if (!argStream.HasErrors())
-    {
-        CVector vecPosition;
-        if (CStaticFunctionDefinitions::GetMarkerTarget(pMarker, vecPosition))
-        {
-            lua_pushvector(luaVM, vecPosition);
-        }
-        else
-            lua_pushboolean(luaVM, false);
-
-        return 1;
-    }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
-
-    lua_pushboolean(luaVM, false);
-    return 1;
+    return marker->GetTarget();
 }
 
-int CLuaMarkerDefs::GetMarkerIcon(lua_State* luaVM)
+std::variant<std::string, bool> CLuaMarkerDefs::GetMarkerIcon(CMarker* marker)
 {
-    CMarker* pMarker;
+    char szMarkerIcon[64];
+    if (!CMarkerManager::IconToString(marker->GetIcon(), szMarkerIcon))
+        return false;
 
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadUserData(pMarker);
-
-    if (!argStream.HasErrors())
-    {
-        char szMarkerIcon[64];
-        if (CStaticFunctionDefinitions::GetMarkerIcon(pMarker, szMarkerIcon))
-        {
-            lua_pushstring(luaVM, szMarkerIcon);
-            return 1;
-        }
-    }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
-
-    lua_pushboolean(luaVM, false);
-    return 1;
+    return std::string(szMarkerIcon);
 }
 
-int CLuaMarkerDefs::SetMarkerType(lua_State* luaVM)
+bool CLuaMarkerDefs::SetMarkerType(CElement* element, std::string type)
 {
-    CElement* pElement;
-    SString   strType;
-
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadUserData(pElement);
-    argStream.ReadString(strType);
-
-    if (!argStream.HasErrors())
+    if (element->CountChildren() && element->IsCallPropagationEnabled())
     {
-        if (CStaticFunctionDefinitions::SetMarkerType(pElement, strType))
-        {
-            lua_pushboolean(luaVM, true);
-            return 1;
-        }
+        CElementListSnapshotRef children = element->GetChildrenListSnapshot();
+        for (CElementListSnapshot::const_iterator iter = children->begin(); iter != children->end(); iter++)
+            if (!(*iter)->IsBeingDeleted())
+                SetMarkerType(*iter, type);
     }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
 
-    lua_pushboolean(luaVM, false);
-    return 1;
+    if (!IS_MARKER(element))
+        return true;
+
+    const auto markerType = static_cast<unsigned char>(CMarkerManager::StringToType(type.c_str()));
+    if (markerType == CMarker::TYPE_INVALID)
+        return false;
+
+    static_cast<CMarker*>(element)->SetMarkerType(markerType);
+    return true;
 }
 
-int CLuaMarkerDefs::SetMarkerSize(lua_State* luaVM)
+bool CLuaMarkerDefs::SetMarkerSize(CElement* element, float size)
 {
-    CElement* pElement;
-    float     fSize;
-
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadUserData(pElement);
-    argStream.ReadNumber(fSize);
-
-    if (!argStream.HasErrors())
+    if (element->CountChildren() && element->IsCallPropagationEnabled())
     {
-        if (CStaticFunctionDefinitions::SetMarkerSize(pElement, fSize))
-        {
-            lua_pushboolean(luaVM, true);
-            return 1;
-        }
+        CElementListSnapshotRef children = element->GetChildrenListSnapshot();
+        for (CElementListSnapshot::const_iterator iter = children->begin(); iter != children->end(); iter++)
+            if (!(*iter)->IsBeingDeleted())
+                SetMarkerSize(*iter, size);
     }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
 
-    lua_pushboolean(luaVM, false);
-    return 1;
+    if (!IS_MARKER(element))
+        return false;
+
+    static_cast<CMarker*>(element)->SetSize(size);
+    return true;
 }
 
-int CLuaMarkerDefs::SetMarkerColor(lua_State* luaVM)
+bool CLuaMarkerDefs::SetMarkerColor(CElement* element, std::uint8_t red, std::uint8_t green, std::uint8_t blue, std::uint8_t alpha)
 {
-    CElement* pElement;
-    SColor    color;
-
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadUserData(pElement);
-    argStream.ReadNumber(color.R);
-    argStream.ReadNumber(color.G);
-    argStream.ReadNumber(color.B);
-    argStream.ReadNumber(color.A);
-
-    if (!argStream.HasErrors())
+    if (element->CountChildren() && element->IsCallPropagationEnabled())
     {
-        if (CStaticFunctionDefinitions::SetMarkerColor(pElement, color))
-        {
-            lua_pushboolean(luaVM, true);
-            return 1;
-        }
+        CElementListSnapshotRef children = element->GetChildrenListSnapshot();
+        for (CElementListSnapshot::const_iterator iter = children->begin(); iter != children->end(); iter++)
+            if (!(*iter)->IsBeingDeleted())
+                SetMarkerColor(*iter, red, green, blue, alpha);
     }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
 
-    lua_pushboolean(luaVM, false);
-    return 1;
+    if (!IS_MARKER(element))
+        return false;
+
+    SColor color;
+    color.R = red;
+    color.G = green;
+    color.B = blue;
+    color.A = alpha;
+
+    static_cast<CMarker*>(element)->SetColor(color);
+    return true;
 }
 
-int CLuaMarkerDefs::SetMarkerTarget(lua_State* luaVM)
+bool CLuaMarkerDefs::SetMarkerTarget(CElement* element, std::optional<CVector> target)
 {
-    CElement* pElement;
-    CVector   vecTarget;
-    CVector*  pvecTarget = NULL;
-
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadUserData(pElement);
-
-    if (argStream.NextIsVector3D())
+    if (element->CountChildren() && element->IsCallPropagationEnabled())
     {
-        argStream.ReadVector3D(vecTarget);
-        pvecTarget = &vecTarget;
+        CElementListSnapshotRef children = element->GetChildrenListSnapshot();
+        for (CElementListSnapshot::const_iterator iter = children->begin(); iter != children->end(); iter++)
+            if (!(*iter)->IsBeingDeleted())
+                SetMarkerTarget(*iter, target);
     }
 
-    if (!argStream.HasErrors())
-    {
-        if (CStaticFunctionDefinitions::SetMarkerTarget(pElement, pvecTarget))
-        {
-            lua_pushboolean(luaVM, true);
-            return 1;
-        }
-    }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
+    if (!IS_MARKER(element))
+        return false;
 
-    lua_pushboolean(luaVM, false);
-    return 1;
+    static_cast<CMarker*>(element)->SetTarget(target ? &*target : nullptr);
+    return true;
 }
 
-int CLuaMarkerDefs::SetMarkerIcon(lua_State* luaVM)
+bool CLuaMarkerDefs::SetMarkerIcon(CElement* element, std::string icon)
 {
-    CElement* pElement;
-    SString   strIcon;
-
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadUserData(pElement);
-    argStream.ReadString(strIcon);
-
-    if (!argStream.HasErrors())
+    if (element->CountChildren() && element->IsCallPropagationEnabled())
     {
-        if (CStaticFunctionDefinitions::SetMarkerIcon(pElement, strIcon))
-        {
-            lua_pushboolean(luaVM, true);
-            return 1;
-        }
+        CElementListSnapshotRef children = element->GetChildrenListSnapshot();
+        for (CElementListSnapshot::const_iterator iter = children->begin(); iter != children->end(); iter++)
+            if (!(*iter)->IsBeingDeleted())
+                SetMarkerIcon(*iter, icon);
     }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
 
-    lua_pushboolean(luaVM, false);
-    return 1;
+    if (!IS_MARKER(element))
+        return false;
+
+    const unsigned char ucIcon = CMarkerManager::StringToIcon(icon.c_str());
+    if (ucIcon == CMarker::ICON_INVALID)
+        return false;
+
+    CMarker* marker = static_cast<CMarker*>(element);
+    if (marker->GetIcon() == ucIcon)
+        return false;
+
+    marker->SetIcon(ucIcon);
+    return true;
+}
+
+static bool ApplyMarkerTargetArrowProperties(CElement* element, const SColor& color, float size)
+{
+    if (element->CountChildren() && element->IsCallPropagationEnabled())
+    {
+        CElementListSnapshotRef children = element->GetChildrenListSnapshot();
+        for (CElementListSnapshot::const_iterator iter = children->begin(); iter != children->end(); iter++)
+            if (!(*iter)->IsBeingDeleted())
+                ApplyMarkerTargetArrowProperties(*iter, color, size);
+    }
+
+    if (!IS_MARKER(element))
+        return false;
+
+    CMarker* marker = static_cast<CMarker*>(element);
+    if (!marker->HasTarget() || marker->GetMarkerType() != CMarker::TYPE_CHECKPOINT)
+        return false;
+
+    marker->SetTargetArrowProperties(color, size);
+    return true;
 }
 
 bool CLuaMarkerDefs::SetMarkerTargetArrowProperties(CMarker* marker, std::optional<std::uint8_t> r, std::optional<std::uint8_t> g,
@@ -432,7 +307,7 @@ bool CLuaMarkerDefs::SetMarkerTargetArrowProperties(CMarker* marker, std::option
     color.B = b.value_or(64);
     color.A = a.value_or(255);
 
-    return CStaticFunctionDefinitions::SetMarkerTargetArrowProperties(marker, color, size.value_or(marker->GetSize() * 0.625f));
+    return ApplyMarkerTargetArrowProperties(marker, color, size.value_or(marker->GetSize() * 0.625f));
 }
 
 std::variant<CLuaMultiReturn<std::uint8_t, std::uint8_t, std::uint8_t, std::uint8_t, float>, bool> CLuaMarkerDefs::GetMarkerTargetArrowProperties(
