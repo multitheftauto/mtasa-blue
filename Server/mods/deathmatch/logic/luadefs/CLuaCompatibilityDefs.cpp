@@ -72,9 +72,9 @@ void CLuaCompatibilityDefs::LoadFunctions()
         {"getPlayerAmmoInClip", CLuaPedDefs::GetPedAmmoInClip},
         {"getPedSkin", CLuaElementDefs::getElementModel},
         {"setPedSkin", CLuaElementDefs::setElementModel},
-        {"xmlNodeGetSubNodes", CLuaXMLDefs::xmlNodeGetChildren},
-        {"xmlCreateSubNode", CLuaXMLDefs::xmlCreateChild},
-        {"xmlFindSubNode", CLuaXMLDefs::xmlNodeFindChild},
+        {"xmlNodeGetSubNodes", ArgumentParserWarn<false, CLuaXMLDefs::xmlNodeGetChildren>},
+        {"xmlCreateSubNode", ArgumentParserWarn<false, CLuaXMLDefs::xmlCreateChild>},
+        {"xmlFindSubNode", ArgumentParserWarn<false, CLuaXMLDefs::xmlNodeFindChild>},
         {"attachElementToElement", CLuaElementDefs::attachElements},
         {"detachElementFromElement", CLuaElementDefs::detachElements},
 
