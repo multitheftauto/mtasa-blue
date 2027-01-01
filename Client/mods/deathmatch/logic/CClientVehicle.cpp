@@ -2257,7 +2257,7 @@ void CClientVehicle::StreamedInPulse()
             {
                 // Set the damage model doors
                 CDamageManager* pDamageManager = m_pVehicle->GetDamageManager();
-                bool            flyingComponents = m_pVehicleManager->IsSpawnFlyingComponentEnabled();
+                bool            flyingComponents = m_pVehicleManager->IsSpawnFlyingComponentEnabled() && !IsBlown();
 
                 for (int i = 0; i < MAX_DOORS; i++)
                     pDamageManager->SetDoorStatus(static_cast<eDoors>(i), m_ucDoorStates[i], flyingComponents);
@@ -2280,7 +2280,23 @@ void CClientVehicle::StreamedInPulse()
             VehicleBlowFlags blow;
             blow.withMovement = false;
             blow.withExplosion = (previousBlowState == VehicleBlowState::AWAITING_EXPLOSION_SYNC);
+
+            bool     wreckOnly = !blow.withExplosion || !IsLocalEntity();
+            CCamera* camera = g_pGame->GetCamera();
+            float    shakeForce = camera->GetShakeForce();
+
+            if (wreckOnly && HasDamageModel())
+            {
+                for (unsigned char i = 0; i < MAX_DOORS; i++)
+                    SetDoorStatus(i, DT_DOOR_MISSING, false);
+
+                m_pVehicle->SetWheelVisibility(FRONT_LEFT_WHEEL, false);
+            }
+
             Blow(blow);
+
+            if (wreckOnly && camera->GetShakeForce() != shakeForce)
+                camera->ResetShakeCamera();
 
             if (m_blowState != VehicleBlowState::INTACT)
                 m_blowState = previousBlowState;
