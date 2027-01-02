@@ -414,7 +414,7 @@ bool CLuaBanDefs::SetBanNick(CBan* ban, std::string nick)
     return true;
 }
 
-bool CLuaBanDefs::IsBan(CBan*) noexcept
+bool CLuaBanDefs::IsBan(lua_State* luaVM) noexcept
 {
-    return true;
+    return CLuaFunctionParserBase{}.TypeMatch<CBan*>(luaVM, 1);
 }

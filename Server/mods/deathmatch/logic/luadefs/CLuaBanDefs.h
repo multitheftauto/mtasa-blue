@@ -42,5 +42,5 @@ public:
     static bool SetBanAdmin(CBan* ban, std::string adminName);
     static bool SetBanNick(CBan* ban, std::string nick);
 
-    static bool IsBan(CBan* ban) noexcept;
+    static bool IsBan(lua_State* luaVM) noexcept;
 };
