@@ -10,13 +10,15 @@
  *****************************************************************************/
 
 #include "StdInc.h"
+#include "lua/CLuaFunctionParser.h"
 
 void CLuaProjectileDefs::LoadFunctions()
 {
     constexpr static const std::pair<const char*, lua_CFunction> functions[]{
-        {"createProjectile", CreateProjectile},         {"getProjectileType", GetProjectileType},   {"getProjectileTarget", GetProjectileTarget},
-        {"getProjectileCreator", GetProjectileCreator}, {"getProjectileForce", GetProjectileForce}, {"setProjectileCounter", SetProjectileCounter},
-        {"getProjectileCounter", GetProjectileCounter},
+        {"createProjectile", ArgumentParserWarn<false, CreateProjectile>},         {"getProjectileType", ArgumentParserWarn<false, GetProjectileType>},
+        {"getProjectileTarget", ArgumentParserWarn<false, GetProjectileTarget>},   {"getProjectileCreator", ArgumentParserWarn<false, GetProjectileCreator>},
+        {"getProjectileForce", ArgumentParserWarn<false, GetProjectileForce>},     {"setProjectileCounter", ArgumentParserWarn<false, SetProjectileCounter>},
+        {"getProjectileCounter", ArgumentParserWarn<false, GetProjectileCounter>},
     };
 
     // Add functions
@@ -36,191 +38,131 @@ void CLuaProjectileDefs::AddClass(lua_State* luaVM)
     lua_classfunction(luaVM, "getCounter", "getProjectileCounter");
     lua_classfunction(luaVM, "setCounter", "setProjectileCounter");
 
-    lua_classvariable(luaVM, "creator", NULL, "getProjectileCreator");
-    lua_classvariable(luaVM, "force", NULL, "getProjectileForce");
-    lua_classvariable(luaVM, "target", NULL, "getProjectileTarget");
-    lua_classvariable(luaVM, "type", NULL, "getProjectileType");
+    lua_classvariable(luaVM, "creator", nullptr, "getProjectileCreator");
+    lua_classvariable(luaVM, "force", nullptr, "getProjectileForce");
+    lua_classvariable(luaVM, "target", nullptr, "getProjectileTarget");
+    lua_classvariable(luaVM, "type", nullptr, "getProjectileType");
     lua_classvariable(luaVM, "counter", "setProjectileCounter", "getProjectileCounter");
 
     lua_registerclass(luaVM, "Projectile", "Element");
 }
 
-int CLuaProjectileDefs::CreateProjectile(lua_State* luaVM)
+std::variant<CClientProjectile*, bool> CLuaProjectileDefs::CreateProjectile(lua_State* luaVM, CClientEntity* creator, std::uint8_t weaponType,
+                                                                            std::optional<CVector> origin, std::optional<float> force,
+                                                                            std::optional<std::variant<CClientEntity*, bool>> target,
+                                                                            std::optional<CVector> rotation, std::optional<CVector> velocity,
+                                                                            std::optional<std::uint16_t> model)
 {
-    CVector          vecOrigin;
-    CClientEntity*   pCreator = NULL;
-    unsigned char    ucWeaponType = 0;
-    CScriptArgReader argStream(luaVM);
-    float            fForce = 1.0f;
-    CClientEntity*   pTarget = NULL;
-    CVector          vecRotation, vecMoveSpeed;
-    unsigned short   usModel = 0;
-    argStream.ReadUserData(pCreator);
-    if (pCreator)
-        pCreator->GetPosition(vecOrigin);
+    CResource& resource = lua_getownerresource(luaVM);
 
-    argStream.ReadNumber(ucWeaponType);
-    argStream.ReadVector3D(vecOrigin, vecOrigin);
-    argStream.ReadNumber(fForce, 1.0f);
-    argStream.ReadUserData(pTarget, NULL);
-    argStream.ReadVector3D(vecRotation, vecRotation);
-    argStream.ReadVector3D(vecMoveSpeed, vecMoveSpeed);
-    argStream.ReadNumber(usModel, 0);
-
-    if (!argStream.HasErrors())
+    CClientEntity* targetEntity = nullptr;
+    if (target.has_value())
     {
-        CLuaMain* pLuaMain = m_pLuaManager->GetVirtualMachine(luaVM);
-        if (pLuaMain)
+        if (auto* targetBool = std::get_if<bool>(&*target))
         {
-            CResource* pResource = pLuaMain->GetResource();
-            if (pResource)
+            if (*targetBool)
+                throw std::invalid_argument("Expected element at argument 5");
+        }
+        else
+            targetEntity = std::get<CClientEntity*>(*target);
+    }
+
+    CVector vecOrigin = origin.value_or(CVector());
+    if (!origin.has_value())
+        creator->GetPosition(vecOrigin);
+
+    CVector vecRotation = rotation.value_or(CVector());
+    CVector vecVelocity = velocity.value_or(CVector());
+    ConvertDegreesToRadians(vecRotation);
+
+    const std::uint16_t modelId = model.value_or(0);
+    const eWeaponType   weapon = static_cast<eWeaponType>(weaponType);
+
+    // Valid creator type?
+    switch (creator->GetType())
+    {
+        case CCLIENTPED:
+        case CCLIENTPLAYER:
+        case CCLIENTVEHICLE:
+        {
+            // Valid weapon type?
+            switch (weapon)
             {
-                CClientProjectile* pProjectile = CStaticFunctionDefinitions::CreateProjectile(*pResource, *pCreator, ucWeaponType, vecOrigin, fForce, pTarget,
-                                                                                              vecRotation, vecMoveSpeed, usModel);
-                if (pProjectile)
+                case WEAPONTYPE_GRENADE:
+                case WEAPONTYPE_TEARGAS:
+                case WEAPONTYPE_MOLOTOV:
+                case WEAPONTYPE_ROCKET:
+                case WEAPONTYPE_ROCKET_HS:
+                case WEAPONTYPE_FREEFALL_BOMB:
+                case WEAPONTYPE_REMOTE_SATCHEL_CHARGE:
+                case WEAPONTYPE_FLARE:
                 {
-                    CElementGroup* pGroup = pResource->GetElementGroup();
-                    if (pGroup)
+                    // Valid model ID? (0 means projectile will use default model)
+                    if (modelId == 0 || CClientObjectManager::IsValidModel(modelId))
                     {
-                        pGroup->Add((CClientEntity*)pProjectile);
+                        CClientProjectile* projectile =
+                            m_pManager->GetProjectileManager()->Create(creator, weapon, vecOrigin, force.value_or(1.0f), nullptr, targetEntity);
+                        if (projectile)
+                        {
+                            // Set our initiation data, which will be used on the next frame
+                            projectile->Initiate(vecOrigin, vecRotation, vecVelocity, modelId);
+                            projectile->SetParent(resource.GetResourceDynamicEntity());
+
+                            if (CElementGroup* elementGroup = resource.GetElementGroup())
+                                elementGroup->Add(projectile);
+
+                            return projectile;
+                        }
                     }
-
-                    lua_pushelement(luaVM, pProjectile);
-                    return 1;
+                    break;
                 }
+                default:
+                    break;
             }
+
+            break;
         }
+        default:
+            break;
     }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
 
-    lua_pushboolean(luaVM, false);
-    return 1;
+    return false;
 }
 
-int CLuaProjectileDefs::GetProjectileType(lua_State* luaVM)
+std::uint8_t CLuaProjectileDefs::GetProjectileType(CClientProjectile* projectile) noexcept
 {
-    CClientProjectile* pProjectile = NULL;
-    CScriptArgReader   argStream(luaVM);
-    argStream.ReadUserData(pProjectile);
-
-    if (!argStream.HasErrors())
-    {
-        unsigned char ucWeapon = pProjectile->GetWeaponType();
-        lua_pushnumber(luaVM, static_cast<lua_Number>(ucWeapon));
-        return 1;
-    }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
-
-    lua_pushboolean(luaVM, false);
-    return 1;
+    return static_cast<std::uint8_t>(projectile->GetWeaponType());
 }
 
-int CLuaProjectileDefs::GetProjectileTarget(lua_State* luaVM)
+std::variant<CClientEntity*, bool> CLuaProjectileDefs::GetProjectileTarget(CClientProjectile* projectile)
 {
-    CClientProjectile* pProjectile = NULL;
-    CScriptArgReader   argStream(luaVM);
-    argStream.ReadUserData(pProjectile);
+    const auto weapon = projectile->GetWeaponType();
+    if (weapon == WEAPONTYPE_ROCKET_HS)
+        return projectile->GetTargetEntity();
 
-    if (!argStream.HasErrors())
-    {
-        unsigned char ucWeapon = pProjectile->GetWeaponType();
-        if (ucWeapon == WEAPONTYPE_ROCKET_HS)
-        {
-            lua_pushelement(luaVM, pProjectile->GetTargetEntity());
-            return 1;
-        }
-        else if (ucWeapon == WEAPONTYPE_REMOTE_SATCHEL_CHARGE)
-        {
-            lua_pushelement(luaVM, pProjectile->GetSatchelAttachedTo());
-            return 1;
-        }
-    }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
+    if (weapon == WEAPONTYPE_REMOTE_SATCHEL_CHARGE)
+        return projectile->GetSatchelAttachedTo();
 
-    lua_pushboolean(luaVM, false);
-    return 1;
+    return false;
 }
 
-int CLuaProjectileDefs::GetProjectileCreator(lua_State* luaVM)
+CClientEntity* CLuaProjectileDefs::GetProjectileCreator(CClientProjectile* projectile) noexcept
 {
-    // Verify the argument
-    CClientProjectile* pProjectile = NULL;
-    CScriptArgReader   argStream(luaVM);
-    argStream.ReadUserData(pProjectile);
-
-    if (!argStream.HasErrors())
-    {
-        lua_pushelement(luaVM, pProjectile->GetCreator());
-        return 1;
-    }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
-
-    lua_pushboolean(luaVM, false);
-    return 1;
+    return projectile->GetCreator();
 }
 
-int CLuaProjectileDefs::GetProjectileForce(lua_State* luaVM)
+float CLuaProjectileDefs::GetProjectileForce(CClientProjectile* projectile) noexcept
 {
-    // Verify the argument
-    CClientProjectile* pProjectile = NULL;
-    CScriptArgReader   argStream(luaVM);
-    argStream.ReadUserData(pProjectile);
-
-    if (!argStream.HasErrors())
-    {
-        lua_pushnumber(luaVM, static_cast<lua_Number>(pProjectile->GetForce()));
-        return 1;
-    }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
-
-    lua_pushboolean(luaVM, false);
-    return 1;
+    return projectile->GetForce();
 }
 
-int CLuaProjectileDefs::SetProjectileCounter(lua_State* luaVM)
+std::uint32_t CLuaProjectileDefs::GetProjectileCounter(CClientProjectile* projectile) noexcept
 {
-    CClientProjectile* pProjectile = NULL;
-    DWORD              dwCounter = 0;
-    CScriptArgReader   argStream(luaVM);
-    argStream.ReadUserData(pProjectile);
-    argStream.ReadNumber(dwCounter);
-
-    // Verify the argument
-    if (!argStream.HasErrors())
-    {
-        pProjectile->SetCounter(dwCounter);
-        lua_pushboolean(luaVM, true);
-        return 1;
-    }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
-
-    lua_pushboolean(luaVM, false);
-    return 1;
+    return static_cast<std::uint32_t>(projectile->GetCounter());
 }
 
-int CLuaProjectileDefs::GetProjectileCounter(lua_State* luaVM)
+bool CLuaProjectileDefs::SetProjectileCounter(CClientProjectile* projectile, std::uint32_t counter)
 {
-    CClientProjectile* pProjectile = NULL;
-    DWORD              dwCounter = 0;
-    CScriptArgReader   argStream(luaVM);
-    argStream.ReadUserData(pProjectile);
-
-    // Verify the argument
-    if (!argStream.HasErrors())
-    {
-        dwCounter = pProjectile->GetCounter();
-        lua_pushnumber(luaVM, dwCounter);
-        return 1;
-    }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
-
-    lua_pushboolean(luaVM, false);
-    return 1;
+    projectile->SetCounter(counter);
+    return true;
 }
