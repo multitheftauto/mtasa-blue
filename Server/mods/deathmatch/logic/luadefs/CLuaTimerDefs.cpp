@@ -11,19 +11,15 @@
 
 #include "StdInc.h"
 #include "CLuaTimerDefs.h"
-#include "CScriptArgReader.h"
+#include "lua/CLuaFunctionParser.h"
 
 void CLuaTimerDefs::LoadFunctions()
 {
     constexpr static const std::pair<const char*, lua_CFunction> functions[]{
-        {"setTimer", SetTimer},
-        {"killTimer", KillTimer},
-        {"resetTimer", ResetTimer},
-        {"setTimerPaused", ArgumentParser<SetTimerPaused>},
-        {"isTimerPaused", ArgumentParser<IsTimerPaused>},
-        {"getTimers", GetTimers},
-        {"isTimer", IsTimer},
-        {"getTimerDetails", GetTimerDetails},
+        {"setTimer", ArgumentParserWarn<false, SetTimer>},     {"killTimer", ArgumentParserWarn<false, KillTimer>},
+        {"resetTimer", ArgumentParserWarn<false, ResetTimer>}, {"setTimerPaused", ArgumentParser<SetTimerPaused>},
+        {"isTimerPaused", ArgumentParser<IsTimerPaused>},      {"getTimers", ArgumentParserWarn<false, GetTimers>},
+        {"isTimer", ArgumentParserWarn<false, IsTimer>},       {"getTimerDetails", ArgumentParserWarn<false, GetTimerDetails>},
     };
 
     // Add functions
@@ -41,83 +37,72 @@ void CLuaTimerDefs::AddClass(lua_State* luaVM)
     lua_classfunction(luaVM, "isValid", "isTimer");
     lua_classfunction(luaVM, "getDetails", "getTimerDetails");
 
-    lua_classvariable(luaVM, "valid", NULL, "isTimer");
+    lua_classvariable(luaVM, "valid", nullptr, "isTimer");
     lua_classvariable(luaVM, "paused", "setTimerPaused", "isTimerPaused");
 
     lua_registerclass(luaVM, "Timer");
 }
 
-int CLuaTimerDefs::SetTimer(lua_State* luaVM)
+std::variant<CLuaTimer*, bool> CLuaTimerDefs::SetTimer(lua_State* luaVM, CLuaFunctionRef luaFunction, double timeInterval, std::uint32_t timesToExecute,
+                                                       LuaVarArgs arguments)
 {
-    //  timer setTimer ( function theFunction, int timeInterval, int timesToExecute, [ var arguments... ] )
-    CLuaFunctionRef iLuaFunction;
-    double          dTimeInterval;
-    uint            uiTimesToExecute;
-    CLuaArguments   Arguments;
+    // Check for the minimum interval
+    if (timeInterval < LUA_TIMER_MIN_INTERVAL)
+        throw LuaFunctionError("Interval is below " MTA_STR(LUA_TIMER_MIN_INTERVAL), true);
 
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadFunction(iLuaFunction);
-    argStream.ReadNumber(dTimeInterval);
-    argStream.ReadNumber(uiTimesToExecute);
-    argStream.ReadLuaArguments(Arguments);
-    argStream.ReadFunctionComplete();
+    CLuaMain& luaMain = lua_getownercluamain(luaVM);
 
-    if (!argStream.HasErrors())
-    {
-        CLuaMain* luaMain = m_pLuaManager->GetVirtualMachine(luaVM);
-        if (luaMain)
-        {
-            // Check for the minimum interval
-            if (dTimeInterval < LUA_TIMER_MIN_INTERVAL)
-            {
-                argStream.SetCustomError("Interval is below " MTA_STR(LUA_TIMER_MIN_INTERVAL));
-            }
-            else
-            {
-                CLuaTimer* pLuaTimer = luaMain->GetTimerManager()->AddTimer(iLuaFunction, CTickCount(dTimeInterval), uiTimesToExecute, Arguments);
+    CLuaArguments timerArguments = arguments.value_or(CLuaArguments{});
+    CLuaTimer*    timer = luaMain.GetTimerManager()->AddTimer(luaFunction, CTickCount(timeInterval), timesToExecute, timerArguments);
+    if (!timer)
+        return false;
 
-                if (pLuaTimer)
-                {
-                    // Set our timer debug info (in case we don't have any debug info which is usually when you do setTimer(destroyElement, 50, 1) or such)
-                    pLuaTimer->SetLuaDebugInfo(g_pGame->GetScriptDebugging()->GetLuaDebugInfo(luaVM));
+    // Set our timer debug info (in case we don't have any debug info which is usually when you do setTimer(destroyElement, 50, 1) or such)
+    timer->SetLuaDebugInfo(m_pScriptDebugging->GetLuaDebugInfo(luaVM));
 
-                    lua_pushtimer(luaVM, pLuaTimer);
-                    return 1;
-                }
-            }
-        }
-    }
-    if (argStream.HasErrors())
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
-
-    lua_pushboolean(luaVM, false);
-    return 1;
+    return timer;
 }
 
-int CLuaTimerDefs::KillTimer(lua_State* luaVM)
+bool CLuaTimerDefs::KillTimer(lua_State* luaVM, CLuaTimer* timer)
 {
-    //  bool killTimer ( timer theTimer )
-    CLuaTimer* pLuaTimer;
+    lua_getownercluamain(luaVM).GetTimerManager()->RemoveTimer(timer);
+    return true;
+}
 
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadUserData(pLuaTimer);
+bool CLuaTimerDefs::ResetTimer(lua_State* luaVM, CLuaTimer* timer)
+{
+    lua_getownercluamain(luaVM).GetTimerManager()->ResetTimer(timer);
+    return true;
+}
 
-    if (!argStream.HasErrors())
+std::vector<CLuaTimer*> CLuaTimerDefs::GetTimers(lua_State* luaVM, std::optional<double> time)
+{
+    const double timeLimit = time.value_or(0.0);
+
+    std::vector<CLuaTimer*> timers;
+    CLuaTimerManager*       timerManager = lua_getownercluamain(luaVM).GetTimerManager();
+    const CTickCount        currentTime = CTickCount::Now();
+    for (CFastList<CLuaTimer*>::const_iterator iter = timerManager->IterBegin(); iter != timerManager->IterEnd(); ++iter)
     {
-        CLuaMain* luaMain = m_pLuaManager->GetVirtualMachine(luaVM);
-        if (luaMain)
-        {
-            luaMain->GetTimerManager()->RemoveTimer(pLuaTimer);
+        CLuaTimer* timer = *iter;
 
-            lua_pushboolean(luaVM, true);
-            return 1;
-        }
+        // If the time left is less than the time specified, or the time specified is 0
+        const CTickCount timeLeft = (timer->GetStartTime() + timer->GetDelay()) - currentTime;
+        if (timeLimit == 0 || timeLeft.ToDouble() <= timeLimit)
+            timers.push_back(timer);
     }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
 
-    lua_pushboolean(luaVM, false);
-    return 1;
+    return timers;
+}
+
+bool CLuaTimerDefs::IsTimer(lua_State* luaVM) noexcept
+{
+    return CLuaFunctionParserBase{}.TypeMatch<CLuaTimer*>(luaVM, 1);
+}
+
+CLuaMultiReturn<double, std::uint32_t, double> CLuaTimerDefs::GetTimerDetails(CLuaTimer* timer)
+{
+    return CLuaMultiReturn<double, std::uint32_t, double>{timer->GetTimeLeft().ToDouble(), timer->GetRepeats(), timer->GetDelay().ToDouble()};
 }
 
 bool CLuaTimerDefs::IsTimerPaused(CLuaTimer* timer) noexcept
@@ -134,116 +119,4 @@ bool CLuaTimerDefs::SetTimerPaused(lua_State* luaVM, CLuaTimer* timer, bool paus
 
     luaMain->GetTimerManager()->SetTimerPaused(timer, paused);
     return true;
-}
-
-int CLuaTimerDefs::ResetTimer(lua_State* luaVM)
-{
-    //  bool resetTimer ( timer theTimer )
-    CLuaTimer* pLuaTimer;
-
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadUserData(pLuaTimer);
-
-    if (!argStream.HasErrors())
-    {
-        CLuaMain* luaMain = m_pLuaManager->GetVirtualMachine(luaVM);
-        if (luaMain)
-        {
-            luaMain->GetTimerManager()->ResetTimer(pLuaTimer);
-
-            lua_pushboolean(luaVM, true);
-            return 1;
-        }
-    }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
-
-    lua_pushboolean(luaVM, false);
-    return 1;
-}
-
-int CLuaTimerDefs::IsTimer(lua_State* luaVM)
-{
-    //  bool isTimer ( timer theTimer )
-    CLuaTimer* pLuaTimer;
-
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadUserData(pLuaTimer);
-
-    if (!argStream.HasErrors())
-    {
-        lua_pushboolean(luaVM, true);
-        return 1;
-    }
-
-    lua_pushboolean(luaVM, false);
-    return 1;
-}
-
-int CLuaTimerDefs::GetTimers(lua_State* luaVM)
-{
-    //  table getTimers ( [ time ] )
-    double dTime;
-
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadNumber(dTime, 0);
-
-    if (!argStream.HasErrors())
-    {
-        // Find our VM
-        CLuaMain* pLuaMain = m_pLuaManager->GetVirtualMachine(luaVM);
-        if (pLuaMain)
-        {
-            // Create a new table
-            lua_newtable(luaVM);
-
-            // Add all the timers with less than ulTime left
-            CLuaTimerManager*                     pLuaTimerManager = pLuaMain->GetTimerManager();
-            CTickCount                            llCurrentTime = CTickCount::Now();
-            unsigned int                          uiIndex = 0;
-            CFastList<CLuaTimer*>::const_iterator iter = pLuaTimerManager->IterBegin();
-            for (; iter != pLuaTimerManager->IterEnd(); ++iter)
-            {
-                CLuaTimer* pLuaTimer = *iter;
-
-                // If the time left is less than the time specified, or the time specifed is 0
-                CTickCount llTimeLeft = (pLuaTimer->GetStartTime() + pLuaTimer->GetDelay()) - llCurrentTime;
-                if (dTime == 0 || llTimeLeft.ToDouble() <= dTime)
-                {
-                    // Add it to the table
-                    lua_pushnumber(luaVM, ++uiIndex);
-                    lua_pushtimer(luaVM, pLuaTimer);
-                    lua_settable(luaVM, -3);
-                }
-            }
-            return 1;
-        }
-    }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
-
-    lua_pushboolean(luaVM, false);
-    return 1;
-}
-
-int CLuaTimerDefs::GetTimerDetails(lua_State* luaVM)
-{
-    //  int, int, int getTimerDetails ( timer theTimer )
-    CLuaTimer* pLuaTimer;
-
-    CScriptArgReader argStream(luaVM);
-    argStream.ReadUserData(pLuaTimer);
-
-    if (!argStream.HasErrors())
-    {
-        lua_pushnumber(luaVM, pLuaTimer->GetTimeLeft().ToDouble());
-        lua_pushnumber(luaVM, pLuaTimer->GetRepeats());
-        lua_pushnumber(luaVM, pLuaTimer->GetDelay().ToDouble());
-        return 3;
-    }
-    else
-        m_pScriptDebugging->LogCustom(luaVM, argStream.GetFullErrorMessage());
-
-    lua_pushboolean(luaVM, false);
-    return 1;
 }
