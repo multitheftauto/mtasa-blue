@@ -49,10 +49,23 @@ void CLuaProjectileDefs::AddClass(lua_State* luaVM)
 
 std::variant<CClientProjectile*, bool> CLuaProjectileDefs::CreateProjectile(lua_State* luaVM, CClientEntity* creator, std::uint8_t weaponType,
                                                                             std::optional<CVector> origin, std::optional<float> force,
-                                                                            std::optional<CClientEntity*> target, std::optional<CVector> rotation,
-                                                                            std::optional<CVector> velocity, std::optional<std::uint16_t> model)
+                                                                            std::optional<std::variant<CClientEntity*, bool>> target,
+                                                                            std::optional<CVector> rotation, std::optional<CVector> velocity,
+                                                                            std::optional<std::uint16_t> model)
 {
     CResource& resource = lua_getownerresource(luaVM);
+
+    CClientEntity* targetEntity = nullptr;
+    if (target.has_value())
+    {
+        if (auto* targetBool = std::get_if<bool>(&*target))
+        {
+            if (*targetBool)
+                throw std::invalid_argument("Expected element at argument 5");
+        }
+        else
+            targetEntity = std::get<CClientEntity*>(*target);
+    }
 
     CVector vecOrigin = origin.value_or(CVector());
     if (!origin.has_value())
@@ -88,7 +101,7 @@ std::variant<CClientProjectile*, bool> CLuaProjectileDefs::CreateProjectile(lua_
                     if (modelId == 0 || CClientObjectManager::IsValidModel(modelId))
                     {
                         CClientProjectile* projectile =
-                            m_pManager->GetProjectileManager()->Create(creator, weapon, vecOrigin, force.value_or(1.0f), nullptr, target.value_or(nullptr));
+                            m_pManager->GetProjectileManager()->Create(creator, weapon, vecOrigin, force.value_or(1.0f), nullptr, targetEntity);
                         if (projectile)
                         {
                             // Set our initiation data, which will be used on the next frame

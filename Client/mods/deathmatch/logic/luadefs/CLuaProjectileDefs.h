@@ -22,7 +22,7 @@ public:
 
     static std::variant<CClientProjectile*, bool> CreateProjectile(lua_State* luaVM, CClientEntity* creator, std::uint8_t weaponType,
                                                                    std::optional<CVector> origin, std::optional<float> force,
-                                                                   std::optional<CClientEntity*> target, std::optional<CVector> rotation,
+                                                                   std::optional<std::variant<CClientEntity*, bool>> target, std::optional<CVector> rotation,
                                                                    std::optional<CVector> velocity, std::optional<std::uint16_t> model);
     static std::uint8_t                           GetProjectileType(CClientProjectile* projectile) noexcept;
     static std::variant<CClientEntity*, bool>     GetProjectileTarget(CClientProjectile* projectile);
