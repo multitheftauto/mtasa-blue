@@ -24,7 +24,7 @@ public:
     static bool                           KillTimer(lua_State* luaVM, CLuaTimer* timer);
     static bool                           ResetTimer(lua_State* luaVM, CLuaTimer* timer);
     static std::vector<CLuaTimer*>        GetTimers(lua_State* luaVM, std::optional<double> time);
-    static bool                           IsTimer(CLuaTimer* timer) noexcept;
+    static bool                           IsTimer(lua_State* luaVM) noexcept;
     static CLuaMultiReturn<double, std::uint32_t, double> GetTimerDetails(CLuaTimer* timer);
 
     static bool IsTimerPaused(CLuaTimer* timer) noexcept;

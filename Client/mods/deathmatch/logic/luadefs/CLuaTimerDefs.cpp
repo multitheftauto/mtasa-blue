@@ -10,7 +10,7 @@
  *****************************************************************************/
 
 #include "StdInc.h"
-#include <lua/CLuaFunctionParser.h>
+#include "lua/CLuaFunctionParser.h"
 
 void CLuaTimerDefs::LoadFunctions()
 {
@@ -94,9 +94,9 @@ std::vector<CLuaTimer*> CLuaTimerDefs::GetTimers(lua_State* luaVM, std::optional
     return timers;
 }
 
-bool CLuaTimerDefs::IsTimer(CLuaTimer*) noexcept
+bool CLuaTimerDefs::IsTimer(lua_State* luaVM) noexcept
 {
-    return true;
+    return CLuaFunctionParserBase{}.TypeMatch<CLuaTimer*>(luaVM, 1);
 }
 
 CLuaMultiReturn<double, std::uint32_t, double> CLuaTimerDefs::GetTimerDetails(CLuaTimer* timer)
